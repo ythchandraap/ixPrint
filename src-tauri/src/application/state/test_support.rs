@@ -46,6 +46,9 @@ impl IncomingDocumentRepository for EmptyIncomingDocuments {
     fn get(&self, _id: &str) -> Result<Option<IncomingJob>, String> {
         Ok(None)
     }
+    fn matches_document(&self, _id: &str, _path: &Path) -> Result<bool, String> {
+        Ok(false)
+    }
     fn document_path(&self, _id: &str) -> Result<PathBuf, String> {
         Err("Incoming document storage is unavailable in test state".into())
     }

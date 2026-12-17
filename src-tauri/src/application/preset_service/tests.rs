@@ -101,7 +101,9 @@ fn preflight_reports_missing_required_values_without_printing() {
         &PrintSettings::default(),
     )
     .unwrap();
-    assert!(report.valid);
+    assert!(!report.valid);
+    assert_eq!(report.errors.len(), 1);
+    assert!(report.errors[0].contains("No printer"));
     assert_eq!(report.records, 1);
 }
 

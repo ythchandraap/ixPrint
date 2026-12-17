@@ -50,6 +50,13 @@ fn unknown_outcome_response(job_id: Option<&str>, message: &str) -> HttpResponse
 /// Validates a designed preset request without rendering or printing it.
 pub(crate) async fn preflight(req: HttpRequest, state: State, mut payload: web::Payload) -> HttpResponse {
     let token = authorized!(req, state);
+    let _in_flight = match acquire_in_flight(state.get_ref().as_ref(), &req, token.as_ref()) {
+        Ok(guard) => guard,
+        Err(response) => return response,
+    };
+    if let Err(response) = idempotency_key(&req, token.as_ref()) {
+        return response;
+    }
     let body: DataPrint = match read_json_payload(&mut payload).await {
         Ok(body) => body,
         Err(response) => return response,
@@ -279,29 +286,15 @@ async fn submit_data(
 }
 
 /// Older endpoint: `{"template": name, "data": …}` where the template is now a preset with a design.
-pub(crate) async fn print_template(req: HttpRequest, state: State, body: web::Bytes) -> HttpResponse {
+pub(crate) async fn print_template(req: HttpRequest, state: State, mut payload: web::Payload) -> HttpResponse {
     let token = authorized!(req, state);
     let _in_flight = match acquire_in_flight(state.get_ref().as_ref(), &req, token.as_ref()) {
         Ok(guard) => guard,
         Err(response) => return response,
     };
-    let input: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
-        Err(e) => {
-            return error(
-                actix_web::http::StatusCode::BAD_REQUEST,
-                &format!("JSON body is invalid: {}", e),
-            )
-        }
-    };
-    let parsed: LegacyTemplatePrint = match serde_json::from_value(input.clone()) {
+    let (parsed, input): (LegacyTemplatePrint, _) = match read_json_payload_with_value(&mut payload).await {
         Ok(body) => body,
-        Err(e) => {
-            return error(
-                actix_web::http::StatusCode::BAD_REQUEST,
-                &format!("JSON body is invalid: {}", e),
-            )
-        }
+        Err(response) => return response,
     };
     if parsed.preset.as_ref().is_some_and(|p| p != &parsed.template) {
         return error(
@@ -375,6 +368,10 @@ pub(crate) async fn print(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    let idempotency = match idempotency_key(&req, token.as_ref()) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let mut multipart = Multipart::new(req.headers(), payload);
     let (file, file_name) = match save_upload(&mut multipart, &state.jobs_dir).await {
         Ok(v) => v,
@@ -391,13 +388,6 @@ pub(crate) async fn print(
         client: req.peer_addr().map(|a| a.ip().to_string()),
         token: token.as_ref().map(|t| t.name.clone()),
         hop: req.headers().contains_key(crate::domain::remote::HOP_HEADER),
-    };
-    let idempotency = match idempotency_key(&req, token.as_ref()) {
-        Ok(value) => value,
-        Err(response) => {
-            let _ = std::fs::remove_file(&file);
-            return response;
-        }
     };
     submit(
         state.get_ref().clone(),

@@ -1,4 +1,4 @@
-use super::{stage_pdf, IncomingPrintResult, IncomingTargetCheck};
+use super::{stage_pdf_once, IncomingPrintResult, IncomingTargetCheck};
 use crate::application::ports::ReadyPrintRequest;
 use crate::application::state::AppState;
 use crate::domain::history::{HistoryContentStatus, HistoryEntry, HistoryInputKind, HistoryOutputState, RemoteJob};
@@ -159,6 +159,18 @@ pub fn submit(state: &AppState, job_id: &str, printer_name: &str) -> Result<Inco
 }
 
 /// Used by an authenticated remote receiver after the source computer's user confirms the destination.
+#[derive(Debug)]
+pub enum ReadyError {
+    Invalid(String),
+    Conflict,
+}
+
+impl From<String> for ReadyError {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
+
 pub fn receive_ready_pdf(
     state: &AppState,
     path: &Path,
@@ -167,23 +179,36 @@ pub fn receive_ready_pdf(
     source_job_id: &str,
     copies: u32,
     printer: &str,
-) -> Result<IncomingPrintResult, String> {
+) -> Result<IncomingPrintResult, ReadyError> {
     if !state
         .printer_gateway
         .list_printers()
         .iter()
         .any(|item| item.name == printer)
     {
-        return Err("Forwarded destination must be a printer on this computer".into());
+        return Err(ReadyError::Invalid(
+            "Forwarded destination must be a printer on this computer".into(),
+        ));
     }
-    let mut staged = stage_pdf(
+    let (mut staged, inserted) = stage_pdf_once(
         state,
         &path.to_string_lossy(),
         source,
         Some(source_job_id.to_string()),
         copies,
     )?;
-    if staged.state == IncomingState::Queued {
+    if !inserted {
+        if staged.copies != copies
+            || staged.printer.as_deref().is_some_and(|original| original != printer)
+            || !state.incoming_documents.matches_document(&staged.id, path)?
+        {
+            return Err(ReadyError::Conflict);
+        }
+        if staged.state != IncomingState::Queued {
+            return Err(ReadyError::Invalid(
+                "A matching forwarded job already exists. Check History before retrying".into(),
+            ));
+        }
         return Ok(IncomingPrintResult {
             job_id: staged.id,
             printer: staged.printer.unwrap_or_else(|| printer.to_string()),
@@ -193,15 +218,12 @@ pub fn receive_ready_pdf(
             remote: None,
         });
     }
-    if staged.state != IncomingState::AwaitingDestination {
-        return Err("A matching forwarded job is already being processed; check History before retrying".into());
-    }
     staged.document_name = sanitize_filename::sanitize(file_name);
     if staged.document_name.is_empty() {
         staged.document_name = "document.pdf".into();
     }
     state.incoming_documents.save(&staged)?;
-    submit(state, &staged.id, printer)
+    submit(state, &staged.id, printer).map_err(ReadyError::Invalid)
 }
 
 struct SubmitOutcome {

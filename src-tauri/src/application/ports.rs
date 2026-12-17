@@ -94,6 +94,7 @@ pub trait IncomingDocumentRepository: Send + Sync {
     fn discard_staging(&self, id: &str) -> Result<(), String>;
     fn list(&self) -> Result<Vec<IncomingJob>, String>;
     fn get(&self, id: &str) -> Result<Option<IncomingJob>, String>;
+    fn matches_document(&self, id: &str, path: &Path) -> Result<bool, String>;
     fn document_path(&self, id: &str) -> Result<PathBuf, String>;
     fn save(&self, job: &IncomingJob) -> Result<(), String>;
     fn claim_for_submission(&self, id: &str, printer: &str) -> Result<bool, String>;

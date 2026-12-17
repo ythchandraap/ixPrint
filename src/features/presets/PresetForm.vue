@@ -169,8 +169,8 @@ function pickPrinterPaper(value: string) {
   const paper = caps.value?.papers[Number(value.slice(4))];
   if (paper) {
     form.paperMode = "custom";
-    form.customW = Math.round(Math.min(paper.width_mm, paper.height_mm) * 10) / 10;
-    form.customH = Math.round(Math.max(paper.width_mm, paper.height_mm) * 10) / 10;
+    form.customW = Math.round(paper.width_mm * 10) / 10;
+    form.customH = Math.round(paper.height_mm * 10) / 10;
   }
   printerPaperChoice.value = "";
 }

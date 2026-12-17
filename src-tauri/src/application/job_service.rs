@@ -299,7 +299,7 @@ pub fn run_with_preset(
     result
 }
 
-fn check_paper_fits(state: &AppState, job: &JobSettings) -> Result<(), String> {
+pub(crate) fn check_paper_fits(state: &AppState, job: &JobSettings) -> Result<(), String> {
     let (width, height) = match job.paper {
         Paper::Custom { width_mm, height_mm } => (width_mm, Some(height_mm)),
         Paper::Roll { width_mm } => (width_mm, None),

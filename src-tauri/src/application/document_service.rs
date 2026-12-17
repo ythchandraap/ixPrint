@@ -32,6 +32,16 @@ pub fn stage_pdf(
     os_job_id: Option<String>,
     copies: u32,
 ) -> Result<IncomingJob, String> {
+    stage_pdf_once(state, source_path, source, os_job_id, copies).map(|(job, _)| job)
+}
+
+fn stage_pdf_once(
+    state: &AppState,
+    source_path: &str,
+    source: IncomingSource,
+    os_job_id: Option<String>,
+    copies: u32,
+) -> Result<(IncomingJob, bool), String> {
     if !(1..=999).contains(&copies) {
         return Err("Copies must be between 1 and 999".into());
     }
@@ -78,7 +88,7 @@ pub fn stage_file(
         .image_to_pdf(&path, &generated)
         .and_then(|_| commit_staged_pdf(state, id.clone(), &generated, &path, source, None, copies));
     let _ = state.incoming_documents.discard_staging(&id);
-    result
+    result.map(|(job, _)| job)
 }
 
 fn commit_staged_pdf(
@@ -89,7 +99,7 @@ fn commit_staged_pdf(
     source: IncomingSource,
     os_job_id: Option<String>,
     copies: u32,
-) -> Result<IncomingJob, String> {
+) -> Result<(IncomingJob, bool), String> {
     let pages = state.pdf_engine.page_sizes(staged_pdf)?;
     let document_name = original
         .file_name()
@@ -114,7 +124,7 @@ fn commit_staged_pdf(
         message: None,
     };
     job.validate()?;
-    state.incoming_documents.create(job, staged_pdf).map(|(job, _)| job)
+    state.incoming_documents.create(job, staged_pdf)
 }
 
 pub fn list(state: &AppState) -> Result<Vec<IncomingJob>, String> {
@@ -122,7 +132,7 @@ pub fn list(state: &AppState) -> Result<Vec<IncomingJob>, String> {
 }
 
 mod submission;
-pub use submission::{check_target, receive_ready_pdf, submit};
+pub use submission::{check_target, receive_ready_pdf, submit, ReadyError};
 
 pub fn preview_page(state: &AppState, job_id: &str, page: usize) -> Result<String, String> {
     let job = state

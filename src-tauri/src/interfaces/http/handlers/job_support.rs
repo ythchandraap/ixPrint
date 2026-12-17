@@ -22,9 +22,16 @@ pub(super) fn idempotency_key(
     req: &HttpRequest,
     token: Option<&auth::ApiToken>,
 ) -> Result<Option<String>, HttpResponse> {
-    let Some(header) = req.headers().get("Idempotency-Key") else {
+    let mut keys = req.headers().get_all("Idempotency-Key");
+    let Some(header) = keys.next() else {
         return Ok(None);
     };
+    if keys.next().is_some() {
+        return Err(error(
+            actix_web::http::StatusCode::BAD_REQUEST,
+            "Send only one Idempotency-Key",
+        ));
+    }
     let key = header.to_str().unwrap_or_default();
     if key.is_empty() || key.len() > 128 || !key.bytes().all(|byte| (33..=126).contains(&byte)) {
         return Err(error(

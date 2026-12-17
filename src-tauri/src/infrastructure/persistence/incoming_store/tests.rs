@@ -37,11 +37,13 @@ fn repeated_os_job_returns_existing_incoming_job_without_copying_again() {
     let original = job(uuid::Uuid::new_v4().to_string(), "os-job-7");
     let (created, inserted) = store.create(original.clone(), &source).unwrap();
     assert!(inserted);
+    assert!(store.matches_document(&created.id, &source).unwrap());
 
     fs::write(&source, b"different duplicate bytes").unwrap();
     let duplicate = job(uuid::Uuid::new_v4().to_string(), "os-job-7");
     let (existing, inserted) = store.create(duplicate, &source).unwrap();
     assert!(!inserted);
+    assert!(!store.matches_document(&created.id, &source).unwrap());
     assert_eq!(existing.id, original.id);
     assert_eq!(
         fs::read(store.document_path(&created.id).unwrap()).unwrap(),

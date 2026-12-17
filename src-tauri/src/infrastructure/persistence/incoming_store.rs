@@ -143,6 +143,17 @@ impl IncomingDocumentRepository for IncomingStore {
         }
     }
 
+    fn matches_document(&self, id: &str, path: &Path) -> Result<bool, String> {
+        use sha2::{Digest, Sha256};
+        let digest = |file: &Path| -> Result<_, String> {
+            let mut reader = fs::File::open(file).map_err(|e| e.to_string())?;
+            let mut hash = Sha256::new();
+            std::io::copy(&mut reader, &mut hash).map_err(|e| e.to_string())?;
+            Ok(hash.finalize())
+        };
+        Ok(digest(&self.document_path(id)?)? == digest(path)?)
+    }
+
     fn document_path(&self, id: &str) -> Result<PathBuf, String> {
         let path = self.document_file(id)?;
         if path.is_file() {

@@ -28,7 +28,16 @@ impl PrinterGateway for CountingPrinter {
         None
     }
     fn capabilities(&self, _: &str) -> Result<Capabilities, String> {
-        Ok(Capabilities::default())
+        Ok(Capabilities {
+            papers: vec![crate::domain::printer::PaperInfo {
+                name: "A4".into(),
+                width_mm: 210.0,
+                height_mm: 297.0,
+            }],
+            max_width_mm: Some(210.0),
+            max_height_mm: Some(297.0),
+            ..Default::default()
+        })
     }
     fn default_paper_mm(&self, _: &str) -> (f32, f32) {
         (210.0, 297.0)
@@ -85,6 +94,12 @@ impl PdfEngine for TestPdf {
     }
     fn render_page_png(&self, _: &Path, _: usize, _: f32) -> Result<Vec<u8>, String> {
         unreachable!()
+    }
+    fn page_sizes(&self, _: &Path) -> Result<Vec<crate::domain::incoming_job::PageMedia>, String> {
+        Ok(vec![crate::domain::incoming_job::PageMedia {
+            width_pt: 595.28,
+            height_pt: 841.89,
+        }])
     }
     fn page_count(&self, _: &Path) -> Result<usize, String> {
         Ok(1)
@@ -377,6 +392,13 @@ async fn preflight_validates_required_data_without_sending_a_job() {
     assert_eq!(report["valid"], false);
     assert_eq!(report["records"], 1);
     assert_eq!(report["required_fields"][0], "sku");
+    let request = test::TestRequest::post()
+        .uri("/preflight")
+        .set_json(serde_json::json!({"preset":"label","data":{"sku":"A"},"settings":{"printer":"Missing"}}))
+        .to_request();
+    let report: serde_json::Value = test::call_and_read_body_json(&app, request).await;
+    assert_eq!(report["valid"], false);
+    assert!(report["errors"][0].as_str().unwrap().contains("Missing"));
     assert!(state.history.days().is_empty());
 }
 
@@ -451,6 +473,13 @@ async fn idempotent_success_replays_without_a_second_printer_submission() {
             .set_payload(r#"{"preset":"label","data":{"sku":"A"},"settings":{"printer":"Office"}}"#)
             .to_request()
     };
+    let check = test::TestRequest::post()
+        .uri("/preflight")
+        .set_json(serde_json::json!({"preset":"label","data":{"sku":"A"},"settings":{"printer":"Office"}}))
+        .to_request();
+    let report: serde_json::Value = test::call_and_read_body_json(&app, check).await;
+    assert_eq!(report["valid"], true);
+    assert_eq!(printer_calls.load(Ordering::SeqCst), 0);
     let first = test::call_service(&app, send()).await;
     assert_eq!(first.status().as_u16(), 200);
     let first: serde_json::Value = test::read_body_json(first).await;
@@ -544,6 +573,12 @@ async fn in_flight_limit_returns_retry_after() {
         .collect();
     let app = test::init_service(App::new().app_data(web::Data::new(state.clone())).configure(routes)).await;
     let peer: std::net::SocketAddr = "127.0.0.1:4000".parse().unwrap();
+    for uri in ["/preflight", "/print", "/print-template"] {
+        let request = test::TestRequest::post().uri(uri).peer_addr(peer).to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 429, "{uri}");
+        assert_eq!(response.headers().get("Retry-After").unwrap(), "2");
+    }
     let request = test::TestRequest::post().uri("/test-page").peer_addr(peer).to_request();
     let response = test::call_service(&app, request).await;
 
@@ -945,4 +980,57 @@ async fn token_protection() {
         .await,
         401
     );
+}
+
+#[actix_web::test]
+async fn ambiguous_keys_are_rejected_before_submitting() {
+    let state = state();
+    let app = test::init_service(App::new().app_data(web::Data::new(state.clone())).configure(routes)).await;
+    for uri in ["/print", "/preflight", "/test-page"] {
+        let request = test::TestRequest::post()
+            .uri(uri)
+            .append_header(("Idempotency-Key", "first"))
+            .append_header(("Idempotency-Key", "second"))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 400);
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["message"], "Send only one Idempotency-Key");
+    }
+    assert!(state.history.days().is_empty());
+}
+
+#[actix_web::test]
+async fn forwarded_retries_match_pdf_and_copies_before_replaying() {
+    use crate::application::document_service::{receive_ready_pdf, ReadyError};
+    use crate::domain::incoming_job::IncomingSource;
+    use crate::infrastructure::persistence::incoming_store::IncomingStore;
+    let mut state = Arc::try_unwrap(state()).ok().unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    state.printer_gateway = Arc::new(CountingPrinter(calls.clone()));
+    state.pdf_engine = Arc::new(TestPdf);
+    let root = state.jobs_dir.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&root).unwrap();
+    state.incoming_documents = Arc::new(IncomingStore::new(root.join("incoming")));
+    let path = root.join("forwarded.pdf");
+    write_test_pdf(&path).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let send = |copies| {
+        receive_ready_pdf(
+            &state,
+            &path,
+            "invoice.pdf",
+            IncomingSource::SystemPrint,
+            &id,
+            copies,
+            "Office",
+        )
+    };
+    let first = send(1).unwrap();
+    assert_eq!(send(1).unwrap().job_id, first.job_id);
+    assert!(matches!(send(2), Err(ReadyError::Conflict)));
+    std::fs::write(&path, b"%PDF-1.4 changed").unwrap();
+    assert!(matches!(send(1), Err(ReadyError::Conflict)));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(root).unwrap();
 }

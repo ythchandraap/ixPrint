@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { h } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import { api, type Template } from "@/shared/api";
+import AutocompleteField from "@/shared/ui/AutocompleteField.vue";
 import PresetForm from "./PresetForm.vue";
 
 describe("preset design save flow", () => {
@@ -30,4 +31,23 @@ describe("preset design save flow", () => {
 
     savePreset.mockRestore();
   });
+});
+
+it("preserves the driver feed width for a landscape label", async () => {
+  const caps = vi.spyOn(api, "capabilities").mockResolvedValue({
+    papers: [{ name: "Label", width_mm: 60, height_mm: 40 }],
+    trays: [], duplex: false, color: false,
+  });
+  try {
+    const wrapper = mount(PresetForm, {
+      props: { settings: { printer: "Office" }, printers: [], localIp: "127.0.0.1", serverPort: 8282 },
+    });
+    await flushPromises();
+    wrapper.findAllComponents(AutocompleteField).find((field) => field.find('[aria-label="Printer paper size"]').exists())!.vm.$emit("update:modelValue", "cap:0");
+    await flushPromises();
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="e.g. 80"]').element.value).toBe("60");
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="blank = roll"]').element.value).toBe("40");
+  } finally {
+    caps.mockRestore();
+  }
 });

@@ -1,6 +1,7 @@
 use super::super::auth_guard::{acquire_in_flight, authorized_bearer};
 use super::super::dto::{error, internal, State};
 use super::job_support::save_upload;
+use crate::application::document_service::ReadyError;
 use crate::domain::incoming_job::IncomingSource;
 use actix_multipart::Multipart;
 use actix_web::{web, HttpRequest, HttpResponse};
@@ -68,7 +69,11 @@ pub(crate) async fn print_ready(req: HttpRequest, state: State, payload: web::Pa
     let _ = std::fs::remove_file(&file);
     match outcome {
         Ok(Ok(result)) => HttpResponse::Ok().json(result),
-        Ok(Err(message)) => error(actix_web::http::StatusCode::BAD_REQUEST, &message),
+        Ok(Err(ReadyError::Conflict)) => error(
+            actix_web::http::StatusCode::CONFLICT,
+            "This source job ID was already used with a different PDF, printer or copy count",
+        ),
+        Ok(Err(ReadyError::Invalid(message))) => error(actix_web::http::StatusCode::BAD_REQUEST, &message),
         Err(e) => internal(e),
     }
 }

@@ -31,9 +31,34 @@ pub(super) fn check_end_doc(result: i32) -> Result<(), String> {
     }
 }
 
+#[cfg(any(windows, test))]
+fn check_driver_media(sheet: &Sheet, width_mm: f32, height_mm: f32) -> Result<(), String> {
+    use crate::domain::settings::pt_to_mm;
+    let (w, h) = (pt_to_mm(sheet.width_pt), pt_to_mm(sheet.height_pt));
+    if (width_mm - w).abs() <= 0.5 && (height_mm - h).abs() <= 0.5 {
+        return Ok(());
+    }
+    Err(format!(
+        "Requested {w:.1} × {h:.1} mm, but the driver selected {width_mm:.1} × {height_mm:.1} mm. Check the paper size in Printer Preferences."
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::check_end_doc;
+    use super::{check_driver_media, check_end_doc, Sheet};
+    use crate::domain::settings::mm_to_pt;
+
+    #[test]
+    fn driver_media_preserves_feed_direction_and_allows_rounding() {
+        let label = Sheet {
+            width_pt: mm_to_pt(60.0),
+            height_pt: mm_to_pt(40.0),
+        };
+        assert!(check_driver_media(&label, 59.9, 40.1).is_ok());
+        assert!(check_driver_media(&label, 40.0, 60.0).is_err());
+        assert!(check_driver_media(&label, 210.0, 297.0).is_err());
+        assert!(check_driver_media(&label, 0.0, 0.0).is_err());
+    }
 
     #[test]
     fn end_doc_positive_result_is_accepted() {

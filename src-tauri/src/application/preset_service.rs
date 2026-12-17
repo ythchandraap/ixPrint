@@ -35,10 +35,13 @@ pub fn preflight_data(
     let name = preset_name
         .or(config.default_preset.as_deref())
         .ok_or("Specify a preset with a design")?;
-    let design = config
+    let preset = config
         .presets
         .get(name)
-        .ok_or_else(|| format!("Preset '{}' was not found", name))?
+        .ok_or_else(|| format!("Preset '{}' was not found", name))?;
+    let merged = preset.settings.overlay(settings);
+    merged.validate()?;
+    let design = preset
         .design
         .as_ref()
         .ok_or_else(|| format!("Preset '{}' has no design", name))?;
@@ -58,7 +61,28 @@ pub fn preflight_data(
         }
         other => vec![crate::domain::template::record_from_json(other)?],
     };
-    let errors = design.preflight_errors(&records, &header);
+    let mut errors = design.preflight_errors(&records, &header);
+    if let Some(printer) = merged.printer.clone().or_else(|| state.default_printer()) {
+        use crate::domain::remote::Target;
+        match crate::application::remote_service::resolve(state, &printer) {
+            Target::Unknown => errors.push(format!("Printer '{}' was not found on this computer", printer)),
+            Target::Local(_) => {
+                let mut job = JobSettings::resolve(&merged, printer);
+                job.paper = crate::domain::job::design_paper(design);
+                if let Err(message) = crate::application::job_service::check_paper_fits(state, &job) {
+                    errors.push(message);
+                }
+            }
+            Target::Remote { remote, .. } => {
+                let (printers, error) = crate::application::remote_service::printers(state, &remote);
+                if !printers.iter().any(|item| item.name == printer) {
+                    errors.push(error.unwrap_or_else(|| format!("Printer '{}' was not found", printer)));
+                }
+            }
+        }
+    } else {
+        errors.push("No printer: choose one in the request, preset or default printer".into());
+    }
     Ok(PreflightReport {
         valid: errors.is_empty(),
         errors,

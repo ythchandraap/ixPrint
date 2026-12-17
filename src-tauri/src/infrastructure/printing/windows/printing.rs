@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Gdi::{
     CreateDCW, DeleteDC, GetDeviceCaps, ResetDCW, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DMCOLLATE_FALSE, DMCOLOR_COLOR, DMCOLOR_MONOCHROME, DMDUP_HORIZONTAL,
     DMDUP_SIMPLEX, DMDUP_VERTICAL, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMPAPER_USER, DM_COLLATE, DM_COLOR,
-    DM_COPIES, DM_DEFAULTSOURCE, DM_DUPLEX, DM_ORIENTATION, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC,
-    LOGPIXELSX, LOGPIXELSY, PHYSICALOFFSETX, PHYSICALOFFSETY, SRCCOPY,
+    DM_COPIES, DM_DEFAULTSOURCE, DM_DUPLEX, DM_FORMNAME, DM_ORIENTATION, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH,
+    DM_SCALE, HALFTONE, HDC, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
+    SRCCOPY,
 };
 use windows::Win32::Storage::Xps::{AbortDoc, EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
 
@@ -49,10 +50,12 @@ fn sheet_devmode(
 ) -> Result<DevMode, String> {
     let mut dm = DevMode(base.0.clone());
     let d = dm.get_mut();
-    d.dmFields |= DM_ORIENTATION;
+    d.dmFields |= DM_ORIENTATION | DM_SCALE;
+    d.dmFields &= !(DM_PAPERWIDTH | DM_PAPERLENGTH | DM_FORMNAME);
     let exact = matches!(paper, Paper::Custom { .. } | Paper::Roll { .. });
     unsafe {
         let s = &mut d.Anonymous1.Anonymous1;
+        s.dmScale = 100;
         let landscape = !exact && sheet.is_landscape();
         s.dmOrientation = if landscape {
             DMORIENT_LANDSCAPE
@@ -70,7 +73,7 @@ fn sheet_devmode(
             };
             let known = papers
                 .iter()
-                .find(|p| (p.info.width_mm - w).abs() < 1.0 && (p.info.height_mm - h).abs() < 1.0);
+                .find(|p| (p.info.width_mm - w).abs() <= 0.05 && (p.info.height_mm - h).abs() <= 0.05);
             match known {
                 Some(p) => {
                     d.dmFields |= DM_PAPERSIZE;
@@ -86,6 +89,10 @@ fn sheet_devmode(
         }
     }
     handle.merge(name, &mut dm)?;
+    let merged = dm.get();
+    if merged.dmFields.contains(DM_SCALE) && unsafe { merged.Anonymous1.Anonymous1.dmScale } != 100 {
+        return Err("The printer driver changed the scale. Set scaling to 100% in Printer Preferences.".into());
+    }
     Ok(dm)
 }
 
@@ -181,6 +188,7 @@ fn print_impl(printer: &str, pdf: &Path, sheets: &[Sheet], o: &DeviceOptions) ->
         return Err(format!("Printer '{}' could not be opened", printer));
     }
 
+    verify_media(dc.0, &sheets[0])?;
     let doc_name = HSTRING::from(o.job_name);
     let info = DOCINFOW {
         cbSize: std::mem::size_of::<DOCINFOW>() as i32,
@@ -201,6 +209,7 @@ fn print_impl(printer: &str, pdf: &Path, sheets: &[Sheet], o: &DeviceOptions) ->
                 if unsafe { ResetDCW(dc.0, dm.ptr()) }.is_invalid() {
                     return Err("Printer rejected the paper size/orientation change".into());
                 }
+                verify_media(dc.0, &sheet)?;
                 current = Some(sheet);
             }
             if unsafe { StartPage(dc.0) } <= 0 {
@@ -226,6 +235,13 @@ fn print_impl(printer: &str, pdf: &Path, sheets: &[Sheet], o: &DeviceOptions) ->
         }
     }
     result.map(|_| Some(job_id.to_string()))
+}
+
+fn verify_media(hdc: HDC, sheet: &Sheet) -> Result<(), String> {
+    let caps = |index| unsafe { GetDeviceCaps(Some(hdc), index) } as f32;
+    let width = caps(PHYSICALWIDTH) / caps(LOGPIXELSX) * 25.4;
+    let height = caps(PHYSICALHEIGHT) / caps(LOGPIXELSY) * 25.4;
+    super::super::check_driver_media(sheet, width, height)
 }
 
 /// Renders sheet `index` and stretches it over the whole physical page.
