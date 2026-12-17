@@ -7,4 +7,5 @@
 /gen/schemas
 
 # PDFium binaries: fetched by `bun run fetch-pdfium`, staged by build.rs
-/pdfium/
+/pdfium/*
+!/pdfium/THIRD-PARTY-NOTICES.md
