@@ -178,7 +178,7 @@ fn print_impl(printer: &str, pdf: &Path, sheets: &[Sheet], o: &DeviceOptions) ->
         }
     } else {
         for i in 0..n {
-            order.extend(std::iter::repeat(Some(i)).take(o.copies as usize));
+            order.extend(std::iter::repeat_n(Some(i), o.copies as usize));
         }
     }
 
