@@ -166,7 +166,9 @@ fn expired_unknown_reservation_is_never_pruned_or_reused() {
 
     let path = dir.join(format!("{key}.json"));
     let old = std::time::SystemTime::now() - RETENTION - Duration::from_secs(1);
-    fs::File::open(&path)
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
         .unwrap()
         .set_times(fs::FileTimes::new().set_modified(old))
         .unwrap();
@@ -190,7 +192,9 @@ fn expired_finished_reservation_is_removed_and_can_start_a_new_logical_job() {
 
     let path = dir.join(format!("{key}.json"));
     let old = std::time::SystemTime::now() - RETENTION - Duration::from_secs(1);
-    fs::File::open(&path)
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
         .unwrap()
         .set_times(fs::FileTimes::new().set_modified(old))
         .unwrap();
