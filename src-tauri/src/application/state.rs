@@ -17,6 +17,8 @@ pub struct AppState {
     pub remotes: Arc<dyn RemoteRepository>,
     pub remote_cache: Mutex<HashMap<String, CacheEntry>>,
     pub server: Arc<dyn ServerControl>,
+    pub revisions: super::revisions::Registry,
+    pub pairing: super::pairing::Pairing,
     pub token_usage: TokenUsage,
     pub in_flight: InFlight,
     pub failed_auth: FailedAttempts,

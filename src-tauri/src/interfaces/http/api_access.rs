@@ -40,6 +40,9 @@ pub(crate) fn request_entry(request: &ServiceRequest, state: &AppState) -> (ApiA
         || request.headers().contains_key("x-api-token")
         || query.as_ref().is_some_and(|values| values.contains_key("token"));
     let token = provided.and_then(|secret| {
+        if request.path().starts_with("/v2/") && secret.starts_with("ixp_") {
+            return super::pairing::paired_origin(request, state).map(str::to_owned);
+        }
         let config = state.config.get();
         auth::find(&config.tokens, &secret).map(|token| token.name.clone())
     });

@@ -74,6 +74,12 @@ pub struct Template {
     pub required_fields: Vec<String>,
 }
 
+pub enum PreflightIssue {
+    Design(String),
+    Required(usize, String),
+    Barcode(usize),
+}
+
 impl Template {
     pub fn validate(&self) -> Result<(), String> {
         for (label, v) in [("width", self.width_mm), ("height", self.height_mm)] {
@@ -268,18 +274,29 @@ impl Template {
 
     /// Returns the first 50 issues so integrations can fix a batch at once.
     pub fn preflight_errors(&self, records: &[Record], header: &Record) -> Vec<String> {
+        self.preflight_issues(records, header)
+            .into_iter()
+            .map(|issue| match issue {
+                PreflightIssue::Design(message) => message,
+                PreflightIssue::Required(i, field) => format!("data[{}].{} is required", i + 1, field),
+                PreflightIssue::Barcode(i) => format!("data[{}]: barcode must contain printable ASCII", i + 1),
+            })
+            .collect()
+    }
+
+    pub fn preflight_issues(&self, records: &[Record], header: &Record) -> Vec<PreflightIssue> {
         if let Err(error) = self.validate() {
-            return vec![error];
+            return vec![PreflightIssue::Design(error)];
         }
         if records.is_empty() {
-            return vec!["data must contain at least one record".into()];
+            return vec![PreflightIssue::Design("data must contain at least one record".into())];
         }
         let mut errors = Vec::new();
         for (index, record) in records.iter().enumerate() {
             for field in &self.required_fields {
                 let value = record.get(field).or_else(|| header.get(field));
                 if value.is_none_or(|value| value.trim().is_empty()) {
-                    errors.push(format!("data[{}].{} is required", index + 1, field));
+                    errors.push(PreflightIssue::Required(index, field.clone()));
                 }
             }
             let mut values = header.clone();
@@ -288,7 +305,7 @@ impl Template {
                 if let Element::Barcode { value, .. } = element {
                     let filled = fill(value, &values);
                     if !filled.bytes().all(|byte| (32..=126).contains(&byte)) {
-                        errors.push(format!("data[{}]: barcode must contain printable ASCII", index + 1));
+                        errors.push(PreflightIssue::Barcode(index));
                     }
                 }
             }

@@ -29,3 +29,13 @@ pub fn set_allowed_origins(state: AppStateRef<'_>, origins: Vec<String>) -> Resu
 pub fn token_usage(state: AppStateRef<'_>) -> std::collections::HashMap<String, TokenUse> {
     crate::application::token_service::usage(&state)
 }
+
+#[tauri::command]
+pub fn connected_apps(state: AppStateRef<'_>) -> Vec<String> {
+    state.config.get().paired_apps.into_keys().collect()
+}
+
+#[tauri::command]
+pub fn revoke_app(state: AppStateRef<'_>, origin: String) -> Result<(), String> {
+    crate::application::pairing::revoke(&state, &origin)
+}

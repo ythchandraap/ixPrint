@@ -1,0 +1,20 @@
+{
+  "name": "@ixprint/sdk",
+  "version": "0.2.0",
+  "description": "Local ix.print direct printing, PDF simulation and job recovery for browsers",
+  "type": "module",
+  "files": [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/ixprint.min.js"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./ixprint.min.js": "./dist/ixprint.min.js"
+  }
+}

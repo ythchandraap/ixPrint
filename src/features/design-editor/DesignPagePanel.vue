@@ -1,15 +1,36 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { Template } from "@/shared/api";
 import AutocompleteField from "@/shared/ui/AutocompleteField.vue";
 
 type ListLayout = Extract<NonNullable<Template["layout"]>, { mode: "list" }>;
-defineProps<{
+const props = defineProps<{
   t: Template;
   list: ListLayout | null;
   quickSizes: [string, number, number][];
   footerOptions: { value: string; label: string }[];
 }>();
 const emit = defineEmits<{ "set-mode": [mode: "label" | "list"] }>();
+
+const capacity = computed(() => {
+  if (!props.list || props.list.roll) return "";
+  const { header_mm, row_mm, footer_mm, footer } = props.list;
+  const height = props.t.height_mm;
+  if (![height, header_mm, row_mm, footer_mm].every(Number.isFinite) ||
+      row_mm < 1 || header_mm < 0 || footer_mm < 0) return "Check page and band sizes.";
+
+  const available = height - header_mm - footer_mm;
+  const rows = Math.floor((available + 0.01) / row_mm);
+  if (rows < 1) return "Header, row and footer don’t fit on one page.";
+  const full = Math.floor((height - header_mm + 0.01) / row_mm);
+  if (footer === "last_page" && full > rows) {
+    return `${full} items per page. The footer fits with up to ${rows} ${rows === 1 ? "item" : "items"}. Otherwise it prints on a separate page.`;
+  }
+  const unit = rows === 1 ? "item" : "items";
+  if (footer === "last_page" && footer_mm > 0) return `${rows} ${unit} per page, including the last page.`;
+  const remaining = Math.max(0, Math.round((available - rows * row_mm) * 100) / 100);
+  return `${rows} ${unit} per page · ${remaining} mm remaining`;
+});
 </script>
 
 <template>
@@ -18,7 +39,7 @@ const emit = defineEmits<{ "set-mode": [mode: "label" | "list"] }>();
       <button type="button" :class="{ on: !list }" :aria-pressed="!list" @click="emit('set-mode', 'label')">Label</button>
       <button type="button" :class="{ on: !!list }" :aria-pressed="!!list" @click="emit('set-mode', 'list')">List</button>
     </div>
-    <p class="hint">{{ list ? "Multiple items per page." : "One item per page." }}</p>
+    <p v-if="!list" class="hint">One item per page.</p>
     <div class="page-dimensions">
       <label class="field"><span>Page width (mm)</span><input v-model.number="t.width_mm" type="number" min="5" max="2000" step="any" required /></label>
       <label v-if="!list?.roll" class="field"><span>Page height (mm)</span><input v-model.number="t.height_mm" type="number" min="5" max="2000" step="any" required /></label>
@@ -39,6 +60,7 @@ const emit = defineEmits<{ "set-mode": [mode: "label" | "list"] }>();
         </div>
         <label class="field"><span>Footer placement</span><AutocompleteField v-model="list.footer" :options="footerOptions" aria-label="Footer placement" /></label>
         <label class="row check"><input v-model="list.roll" type="checkbox" /> Roll/receipt: height follows content</label>
+        <p v-if="!list.roll" class="hint" role="status">{{ capacity }}</p>
       </section>
     </template>
 

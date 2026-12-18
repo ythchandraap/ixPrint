@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:sdk": "tsc -p sdk && bun build sdk/src/index.ts --target browser --format esm --outfile sdk/dist/index.js && bun build sdk/src/standalone.ts --target browser --format iife --minify --outfile sdk/dist/ixprint.min.js",
+    "pack:sdk": "bun run build:sdk && npm pack ./sdk --cache sdk/dist/.cache --offline --ignore-scripts --pack-destination sdk/dist",
+    "test:first-preview": "bun run pack:sdk && cargo test --manifest-path src-tauri/Cargo.toml --lib first_preview_from_quickstart -- --ignored --nocapture",
+    "test:sdk": "bun run pack:sdk && node --test sdk/test/package-check.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "test": "vitest run",
     "preview": "vite preview",

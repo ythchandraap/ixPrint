@@ -22,10 +22,29 @@ pub fn run_with_preset(
     req: JobRequest,
     preset_override: Option<Preset>,
 ) -> Result<JobResult, JobError> {
+    execute(state, req, preset_override, false)
+}
+
+pub(super) fn run_local(state: &AppState, req: JobRequest, preset: Preset) -> Result<JobResult, JobError> {
+    execute(state, req, Some(preset), true)
+}
+
+fn execute(
+    state: &AppState,
+    req: JobRequest,
+    preset_override: Option<Preset>,
+    local_only: bool,
+) -> Result<JobResult, JobError> {
     let started = Instant::now();
     let job_id = req.job_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let config = state.config.get();
-    let preset_name = req.preset.clone().or(config.default_preset.clone());
+    let preset_name = req.preset.clone().or_else(|| {
+        if local_only {
+            None
+        } else {
+            config.default_preset.clone()
+        }
+    });
     state.history.content_job_started(&job_id);
 
     let mut record = HistoryEntry {
@@ -113,6 +132,9 @@ pub fn run_with_preset(
                     "Printer '{}' was not found on this computer",
                     printer_name
                 )));
+            }
+            crate::domain::remote::Target::Remote { .. } if local_only => {
+                return Err(JobError::BadRequest("Choose a local printer.".into()))
             }
             crate::domain::remote::Target::Remote { remote, printer } => {
                 let forwarded = crate::application::remote_service::forward(
@@ -228,6 +250,18 @@ pub fn run_with_preset(
         })
     })();
 
+    if local_only
+        && result.is_err()
+        && matches!(
+            state.idempotency.operation_state(&job_id),
+            Ok(Some(OperationState::Submitting)) | Err(_)
+        )
+    {
+        result = Err(JobError::OutcomeUnknown {
+            job_id: job_id.clone(),
+            message: crate::domain::job::UNKNOWN_OUTCOME_MESSAGE.into(),
+        });
+    }
     // Generated pages may hold patient data: remove them even when the job failed early.
     state
         .pdf_engine

@@ -17,6 +17,8 @@ until their installer and device checks in
 [the verification matrix](docs/release-readiness/verification-matrix.md) pass.
 Windows ARM64 and Linux ARM64 are not product targets.
 
+[Preview your first label with npm or plain JavaScript](sdk/README.md) using the built-in sample and no printer.
+
 ## How printing works
 
 1. **Settings** are resolved: request parameters → preset (requested, or the
@@ -79,6 +81,14 @@ module placement.
 
 ## HTTP API
 
+Try the [JavaScript and TypeScript SDK](sdk/README.md) for automatic pairing, preset registration, PDF simulation and direct printing via npm or a standalone script.
+
+Import the [current OpenAPI contract](docs/integrations/openapi.yaml) for the
+core print flow. The [v2 contract](docs/integrations/openapi-v2.yaml) includes
+[local browser pairing](docs/integrations/http-api.md#local-browser-pairing)
+and printer discovery, plus [app preset registration](docs/integrations/http-api.md#register-a-label-design). [Simulate a label without a printer](docs/integrations/http-api.md#simulate-a-label-without-a-printer) using preflight and PDF preview. [Submit a physical job and recover its status](docs/integrations/http-api.md#submit-a-physical-job) with one key per print action. See [version selection and compatibility](docs/integrations/http-api.md#api-contracts)
+before targeting a bridge.
+
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/print?…` | Multipart upload (first file field). Returns `{message, job_id, printer, preset, sheets, spooler_job, status}` |
@@ -117,8 +127,9 @@ window. Interactive docs with "try it" forms: `http://<ip>:<server-port>/docs`.
 
 Tokens are created in the ix.print window → **API** tab, one per client app.
 Only a SHA-256 hash is stored; the token is shown once. **Require a token** is on
-by default: every endpoint except `/` and `/docs` returns 401 without a valid
-token (with no token created yet, every API request is refused).
+by default for unversioned routes except `/` and `/docs`. Local v2 pairing
+uses desktop approval and a separate credential. It never grants access to
+the original routes.
 A wrong or revoked token is always rejected; 10 wrong tokens from one IP within
 a minute lock that IP out (429) for 5 minutes. Send it as
 `Authorization: Bearer fxp_…` (preferred), `X-Api-Token: fxp_…` or `?token=fxp_…`.
@@ -131,10 +142,11 @@ When it is off, a receiver must already know the preset name; direct export of
 one shared preset remains available. The older `/presets` and `/presets/export`
 endpoints keep their existing behavior and authentication methods.
 
-Browsers may call the API only from the websites listed under **Allowed websites**
+For unversioned routes, browsers may call only from **Allowed websites**
 (API tab, e.g. `https://app.example.com`), or from `/docs` itself;
 requests from any other `Origin` are refused before they reach a handler.
-New installs allow none; configs saved before this setting existed keep `*`
+Local v2 pairing has a separate origin check. New installs allow no legacy
+websites. Configs saved before this setting existed keep `*`
 (any website) until it is changed. Requests without an `Origin` (servers,
 curl) are unaffected.
 

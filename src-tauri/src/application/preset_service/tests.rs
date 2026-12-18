@@ -313,3 +313,43 @@ fn remote_preview_detects_missing_printer_and_import_checks_hash_and_limits_opti
     assert!(config.shared_presets.contains("Keep"));
     assert!(!config.shared_presets.contains("Shared"));
 }
+
+#[test]
+fn registration_label_presets_accept_patient_records() {
+    let bundle = PresetBundle::parse(include_str!("../../../../examples/pendaftaran-labels.json")).unwrap();
+    for (name, labels) in [("LABEL_KECIL_BARU", 1), ("LABEL_BESAR", 6), ("LABEL_BESAR_RI", 12)] {
+        let design = bundle.presets[name].design.as_ref().unwrap();
+        design.preflight(std::slice::from_ref(&design.sample), &Default::default()).unwrap();
+        assert_eq!(design.elements.len(), labels * 5);
+        let mut invalid = design.sample.clone();
+        invalid.remove("patient_id");
+        assert!(design.preflight(&[invalid], &Default::default()).is_err());
+    }
+}
+
+#[test]
+fn registration_wristband_accepts_single_and_multiple_records() {
+    let bundle = PresetBundle::parse(include_str!("../../../../examples/pendaftaran-gelang.json")).unwrap();
+    let design = bundle.presets["GELANG_PASIEN"].design.as_ref().unwrap();
+    assert_eq!((design.width_mm, design.height_mm), (50.0, 30.0));
+    assert_eq!(design.fields(), ["barcode", "birth_date_display", "hospital_name", "patient_id", "patient_name", "sex"]);
+    for count in [1, 6] {
+        design.preflight(&vec![design.sample.clone(); count], &Default::default()).unwrap();
+    }
+}
+
+#[test]
+fn registration_small_labels_share_the_simrs_patient_contract() {
+    let bundle = PresetBundle::parse(include_str!("../../../../examples/pendaftaran-label-kecil.json")).unwrap();
+    let original = PresetBundle::parse(include_str!("../../../../examples/pendaftaran-labels.json")).unwrap();
+    let record = &original.presets["LABEL_KECIL_BARU"].design.as_ref().unwrap().sample;
+    for name in ["LABEL_KECIL_RJ", "LABEL_KECIL_RI", "LABEL_KECIL_IGD"] {
+        let design = bundle.presets[name].design.as_ref().unwrap();
+        assert_eq!((design.width_mm, design.height_mm), (50.0, 30.0));
+        assert_eq!(
+            design.fields(),
+            ["address", "barcode", "birth_date_display", "patient_id", "patient_name", "sex"]
+        );
+        design.preflight(std::slice::from_ref(record), &Default::default()).unwrap();
+    }
+}

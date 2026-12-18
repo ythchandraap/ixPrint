@@ -1,0 +1,279 @@
+{
+  "format": "ixprint-presets",
+  "version": 2,
+  "presets": {
+    "LABEL_KECIL_RJ": {
+      "copies": 1,
+      "design": {
+        "width_mm": 50,
+        "height_mm": 30,
+        "layout": {
+          "mode": "label"
+        },
+        "elements": [
+          {
+            "type": "text",
+            "id": "t0",
+            "x": 2,
+            "y": 1,
+            "w": 46,
+            "h": 4.5,
+            "text": "{{patient_id}}",
+            "size": 11,
+            "bold": true,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t1",
+            "x": 2,
+            "y": 5.5,
+            "w": 46,
+            "h": 5,
+            "text": "{{patient_name}}",
+            "size": 10,
+            "bold": true,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t2",
+            "x": 2,
+            "y": 10.5,
+            "w": 46,
+            "h": 4,
+            "text": "{{birth_date_display}}  ({{sex}})",
+            "size": 9,
+            "bold": false,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t3",
+            "x": 2,
+            "y": 14.5,
+            "w": 46,
+            "h": 7.5,
+            "text": "{{address}}",
+            "size": 8,
+            "bold": false,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "barcode",
+            "id": "b0",
+            "x": 4,
+            "y": 22.5,
+            "w": 42,
+            "h": 6,
+            "value": "{{barcode}}",
+            "show_text": false
+          }
+        ],
+        "sample": {
+          "patient_id": "000888",
+          "patient_name": "Tn. John Doe",
+          "birth_date_display": "11-01-2000",
+          "sex": "L",
+          "address": "Jalan Contoh 12, Prambanan, Sleman",
+          "barcode": "000888"
+        },
+        "required_fields": [
+          "patient_id",
+          "patient_name",
+          "barcode"
+        ]
+      }
+    },
+    "LABEL_KECIL_RI": {
+      "copies": 1,
+      "design": {
+        "width_mm": 50,
+        "height_mm": 30,
+        "layout": {
+          "mode": "label"
+        },
+        "elements": [
+          {
+            "type": "text",
+            "id": "t0",
+            "x": 2,
+            "y": 1,
+            "w": 46,
+            "h": 4.5,
+            "text": "{{patient_id}}",
+            "size": 11,
+            "bold": true,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t1",
+            "x": 2,
+            "y": 5.5,
+            "w": 46,
+            "h": 5,
+            "text": "{{patient_name}}",
+            "size": 10,
+            "bold": true,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t2",
+            "x": 2,
+            "y": 10.5,
+            "w": 46,
+            "h": 4,
+            "text": "{{birth_date_display}}  ({{sex}})",
+            "size": 9,
+            "bold": false,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t3",
+            "x": 2,
+            "y": 14.5,
+            "w": 46,
+            "h": 7.5,
+            "text": "{{address}}",
+            "size": 8,
+            "bold": false,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "barcode",
+            "id": "b0",
+            "x": 4,
+            "y": 22.5,
+            "w": 42,
+            "h": 6,
+            "value": "{{barcode}}",
+            "show_text": false
+          }
+        ],
+        "sample": {
+          "patient_id": "000888",
+          "patient_name": "Tn. John Doe",
+          "birth_date_display": "11-01-2000",
+          "sex": "L",
+          "address": "Jalan Contoh 12, Prambanan, Sleman",
+          "barcode": "000888"
+        },
+        "required_fields": [
+          "patient_id",
+          "patient_name",
+          "barcode"
+        ]
+      }
+    },
+    "LABEL_KECIL_IGD": {
+      "copies": 1,
+      "design": {
+        "width_mm": 50,
+        "height_mm": 30,
+        "layout": {
+          "mode": "label"
+        },
+        "elements": [
+          {
+            "type": "text",
+            "id": "t0",
+            "x": 2,
+            "y": 1,
+            "w": 46,
+            "h": 4.5,
+            "text": "{{patient_id}}",
+            "size": 11,
+            "bold": true,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t1",
+            "x": 2,
+            "y": 5.5,
+            "w": 46,
+            "h": 5,
+            "text": "{{patient_name}}",
+            "size": 10,
+            "bold": true,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t2",
+            "x": 2,
+            "y": 10.5,
+            "w": 46,
+            "h": 4,
+            "text": "{{birth_date_display}}  ({{sex}})",
+            "size": 9,
+            "bold": false,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "id": "t3",
+            "x": 2,
+            "y": 14.5,
+            "w": 46,
+            "h": 7.5,
+            "text": "{{address}}",
+            "size": 8,
+            "bold": false,
+            "font": "instrument_sans",
+            "fit": true,
+            "wrap": true
+          },
+          {
+            "type": "barcode",
+            "id": "b0",
+            "x": 4,
+            "y": 22.5,
+            "w": 42,
+            "h": 6,
+            "value": "{{barcode}}",
+            "show_text": false
+          }
+        ],
+        "sample": {
+          "patient_id": "000888",
+          "patient_name": "Tn. John Doe",
+          "birth_date_display": "11-01-2000",
+          "sex": "L",
+          "address": "Jalan Contoh 12, Prambanan, Sleman",
+          "barcode": "000888"
+        },
+        "required_fields": [
+          "patient_id",
+          "patient_name",
+          "barcode"
+        ]
+      }
+    }
+  }
+}

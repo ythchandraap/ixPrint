@@ -263,6 +263,8 @@ pub fn state() -> Arc<AppState> {
         remotes: Arc::new(MemoryRemotes::default()),
         remote_cache: Mutex::new(HashMap::new()),
         server: Arc::new(NoopServerControl),
+        revisions: crate::application::revisions::Registry::new(Some(Default::default()), |_| Ok(())),
+        pairing: crate::application::pairing::Pairing::new(|_, _| {}),
         token_usage: TokenUsage::default(),
         in_flight: InFlight::default(),
         failed_auth: FailedAttempts::default(),

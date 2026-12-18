@@ -1,0 +1,331 @@
+openapi: 3.1.0
+info:
+  title: ix.print HTTP v2
+  version: 2.0.0
+  description: |
+    Discovery, pairing, printer listing, revisions, preflight, preview and jobs are available.
+    Check features before using an operation. Use HTTPS or loopback.
+    Browser access requires the exact approved origin. Authorization is enforced
+    independently of CORS. Server clients use a dedicated Bearer token.
+servers: [{url: 'http://127.0.0.1:18032'}]
+security: [{bearer: []}]
+paths:
+  /v2/capabilities:
+    get:
+      operationId: capabilities
+      security: [{}, {bearer: []}]
+      description: Anonymous discovery reveals only protocol support. Never expose local device names here.
+      responses:
+        '200':
+          description: Only authenticated callers receive supported formats.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocol, features]
+                properties:
+                  challenge:
+                    type: string
+                    pattern: '^[a-f0-9]{32}$'
+                    description: Single-use value for the requesting local browser origin. Expires in 60 seconds.
+                  protocol: {const: 2}
+                  features: {type: array, items: {type: string}, uniqueItems: true}
+                  formats: {type: array, items: {type: string}}
+              example: {protocol: 2, features: [pairing, printers, revisions, preflight, preview, jobs, pdf_equivalence], challenge: '42604fa621274474b0a93034d044fa65'}
+        '429': &error {$ref: '#/components/responses/Error'}
+        default: *error
+  /v2/pairings:
+    post:
+      operationId: pair
+      security: []
+      description: |
+        Use the challenge returned by GET /v2/capabilities within 60 seconds.
+        Loopback only, after a user action. Bind the browser Origin and one-time
+        challenge to the desktop prompt. Return a credential only after approval.
+        Reject missing or opaque origins, denial, expired or reused challenges.
+        Consent expires after 60 seconds. Approval rotates the credential for
+        that exact origin. The old credential stops working immediately.
+        Do not repeat the print automatically after an ambiguous submission.
+      parameters:
+        - {in: header, name: Origin, required: true, schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: {type: string, pattern: '^[a-f0-9]{32}$'}
+            example: {challenge: '42604fa621274474b0a93034d044fa65'}
+      responses:
+        '200':
+          description: Revocable credential scoped to this app. Never cache or log it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token]
+                properties: {access_token: {type: string, minLength: 1}}
+        '403': *error
+        '422': *error
+        '429': *error
+        default: *error
+  /v2/printers:
+    get:
+      operationId: listPrinters
+      responses:
+        '200':
+          description: Local printers available to this app. Remote printers are excluded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name]
+                  properties: {name: {type: string}, status: {type: string}}
+              example: [{name: Office}]
+        default: *error
+  /v2/presets:
+    get:
+      operationId: listPresets
+      responses:
+        '200':
+          description: Active revision of each app-owned preset, excluding local designs and other apps.
+          content:
+            application/json:
+              schema: {type: array, items: &presetRef {$ref: '#/components/schemas/PresetRef'}}
+              example: [{preset: label, revision: &hash 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}]
+        default: *error
+  /v2/presets/{name}/revisions/{hash}:
+    put:
+      operationId: registerRevision
+      description: |
+        Idempotent per app, name and revision. Verify the SHA-256 of the
+        RFC 8785 canonical JSON design. A new revision becomes active. Repeating
+        an existing revision returns its reference without moving the active name.
+        Media changes wait up to 60 seconds for desktop consent. A concurrent
+        change invalidates that consent. No printer settings are accepted.
+      parameters:
+        - {in: path, name: name, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+        - {in: path, name: hash, required: true, schema: &revision {type: string, pattern: '^[a-f0-9]{64}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [design]
+              additionalProperties: false
+              properties:
+                design: {type: object, description: Published ix.print design from the preset bundle, minProperties: 1}
+            example: {design: {width_mm: 60, height_mm: 40, elements: []}}
+      responses:
+        '200':
+          description: Registered or already present
+          content: {application/json: {schema: *presetRef}}
+        '401': *error
+        '403': *error
+        '409':
+          description: The active revision changed during consent.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}
+        '429': *error
+        '507': *error
+        '422': *error
+        default: *error
+  /v2/preflight:
+    post:
+      operationId: validatePreset
+      description: Validate without submitting. Pin the returned revision on subsequent requests.
+      requestBody: &input
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Simulation'}
+            example: {preset: label, revision: *hash, data: {sku: A1}, simulate: true}
+      responses:
+        '200':
+          description: Valid data and design media. No printer lookup or hardware validation.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - *presetRef
+                  - type: object
+                    required: [records, printer, media]
+                    properties:
+                      records: {type: integer, minimum: 1}
+                      printer: {type: [string, 'null'], description: Echo of the requested name or null. Device availability is not checked.}
+                      media: {type: string}
+              example: {preset: label, revision: *hash, records: 1, printer: Office, media: 60x40mm}
+        '404': *error
+        '422': *error
+        '429': *error
+        default: *error
+  /v2/preview:
+    post:
+      operationId: preview
+      description: Render only. No printer required. Never forward to a print queue.
+      requestBody: *input
+      responses:
+        '200':
+          description: In-memory PDF of one copy. No OS print job or history entry.
+          content: {application/pdf: {schema: {type: string, format: binary}}}
+        '404': *error
+        '422': *error
+        '429': *error
+        '503':
+          description: PDF renderer unavailable. Never retry via a print endpoint.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example: {code: simulation_unavailable, message: Check the PDF engine in ix.print.}
+        default: *error
+  /v2/jobs:
+    post:
+      operationId: submit
+      description: |
+        Look up the app-scoped key before resolving current defaults. Freeze
+        revision and effective settings on first acceptance. Never substitute
+        another revision. Only choose PDF fallback before submission on an
+        explicit preset_missing or preset_unpublished preflight result.
+      parameters: [&key {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Label'}
+            example: {preset: label, revision: *hash, data: {sku: A1}}
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              additionalProperties: false
+              properties:
+                file: {type: string, format: binary}
+                metadata:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    expected_pages: {type: integer, minimum: 1, maximum: 500, description: Require a ready local printer and fixed paper matching every PDF page before submission.}
+                    settings: &settings {$ref: '#/components/schemas/Settings'}
+            encoding:
+              file: {contentType: application/pdf}
+              metadata: {contentType: application/json}
+      responses:
+        '200':
+          description: Submitted to the OS, not proof of physical output
+          content:
+            application/json:
+              schema: {allOf: [&job {$ref: '#/components/schemas/Job'}, {properties: {status: {const: submitted}}}]}
+              example: {job_id: j1, status: submitted, printer: Office, replayed: false}
+        '202':
+          description: Poll this job. Do not submit again.
+          content:
+            application/json:
+              schema: {allOf: [*job, {properties: {status: {const: processing}}}]}
+              example: {job_id: j1, status: processing, replayed: true}
+        '401': *error
+        '403': *error
+        '409':
+          description: A different request reused the key, or the previous outcome is uncertain.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - &problem {$ref: '#/components/schemas/Problem'}
+                  - properties:
+                      code: {enum: [idempotency_conflict, outcome_unknown]}
+              example: {code: outcome_unknown, message: Check History before printing again., job_id: j1}
+        '422': *error
+        '429': *error
+        default: *error
+  /v2/jobs/by-key:
+    get:
+      operationId: findByKey
+      description: Recover a lost response. A missing key never proves that no sheets were printed.
+      parameters: [*key]
+      responses: &lookup
+        '200':
+          description: Current status within the caller's app
+          content: {application/json: {schema: *job}}
+        '404': *error
+        default: *error
+  /v2/jobs/{job_id}:
+    get:
+      operationId: getJob
+      parameters:
+        - {in: path, name: job_id, required: true, schema: {type: string, minLength: 1, not: {const: by-key}}}
+      responses: *lookup
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Key:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: One opaque key per deliberate print. Replay is available for 24 hours. Expired keys cannot start another job. Never retry uncertain jobs with a fresh key.
+      schema: {type: string, pattern: '^[!-~]{1,128}$'}
+  schemas:
+    PresetRef:
+      type: object
+      required: [preset, revision]
+      properties: {preset: {type: string, minLength: 1}, revision: *revision}
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        printer: {type: string, minLength: 1}
+        copies: {type: integer, minimum: 1, maximum: 999}
+        paper: {type: string}
+    Label:
+      type: object
+      additionalProperties: false
+      required: [preset, data]
+      properties:
+        preset: {type: string, minLength: 1}
+        revision: *revision
+        data: &records
+          oneOf:
+            - {type: object}
+            - {type: array, minItems: 1, maxItems: 500, items: {type: object}}
+        header: {type: object}
+        settings: *settings
+    Simulation:
+      type: object
+      additionalProperties: false
+      required: [preset, data]
+      properties:
+        preset: {type: string, minLength: 1}
+        revision: *revision
+        data: *records
+        header: {type: object}
+        settings: *settings
+        simulate: {const: true, description: Optional safety marker. Never send to jobs.}
+    Job:
+      type: object
+      required: [job_id, status, replayed]
+      properties:
+        job_id: {type: string, minLength: 1}
+        status: {enum: [processing, submitted, completed, failed, unknown]}
+        printer: {type: string}
+        replayed: {type: boolean}
+    Problem:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string, minLength: 1}
+        message: {type: string}
+        job_id: {type: string}
+        fields: {type: object, additionalProperties: {type: string}}
+  responses:
+    Error:
+      description: |
+        401 missing or invalid credential, 403 denied, job 409 idempotency_conflict
+        or outcome_unknown, 422 invalid input, 429 rate limited. Never resubmit
+        an unknown outcome. Branch on code rather than the message.
+      content:
+        application/json:
+          schema: *problem

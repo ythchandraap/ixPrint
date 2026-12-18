@@ -1,0 +1,248 @@
+openapi: 3.1.0
+info:
+  title: ix.print core HTTP API
+  version: 1.0.0
+  description: |
+    Unversioned routes. Bearer authentication is required by default. Legacy
+    X-Api-Token and token query parameters are accepted, but URLs can leak tokens.
+    Browser requests require an allowed Origin even with a valid token.
+    Server clients without Origin are not subject to that browser check.
+    A callback requires an authenticated token even when authentication is optional.
+servers: [{url: 'http://127.0.0.1:18032'}]
+security: [{bearer: []}]
+paths:
+  /preflight:
+    post:
+      operationId: preflight
+      requestBody:
+        required: true
+        content:
+          application/json: &label
+            schema: {$ref: '#/components/schemas/Label'}
+            example: {preset: label, data: {sku: A}}
+      responses:
+        '200':
+          description: Check valid before printing. Validation never submits a job.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, errors, fields, required_fields, records]
+                properties:
+                  valid: {type: boolean}
+                  errors: &strings {type: array, items: {type: string}}
+                  fields: *strings
+                  required_fields: *strings
+                  records: {type: integer}
+              example: {valid: true, errors: [], fields: [sku], required_fields: [sku], records: 1}
+        default: &error {$ref: '#/components/responses/Error'}
+  /print:
+    post:
+      operationId: print
+      description: For PDF use query settings. For JSON put settings and callback fields in the body.
+      parameters:
+        - &key
+          name: Idempotency-Key
+          in: header
+          description: |
+            Recommended for every print. Reuse the same key and unchanged input
+            for a lost response within 24 hours. Scoped to token or client IP.
+            Never generate a new key to resolve an uncertain result.
+          schema: {type: string, pattern: '^[!-~]{1,128}$'}
+        - &preset {in: query, name: preset, schema: {type: string}}
+        - &printer {in: query, name: printer, schema: {type: string}}
+        - &copies {in: query, name: copies, schema: &count {type: integer, minimum: 1, maximum: 999}}
+        - &paper {in: query, name: paper, schema: {type: string}}
+        - &url {in: query, name: callback_url, schema: {type: string, format: uri}}
+        - &ref {in: query, name: callback_ref, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json: *label
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: First file field. PDF up to 200 MiB.}
+            encoding: {file: {contentType: application/pdf}}
+      responses: &submission
+        '200':
+          description: Accepted by the print service or replayed. Paper output is not guaranteed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, job_id, printer, preset, sheets, spooler_job, status, replayed]
+                properties:
+                  message: {type: string}
+                  job_id: {type: string}
+                  printer: {type: string}
+                  preset: &optional {type: [string, 'null']}
+                  sheets: {type: integer}
+                  spooler_job: *optional
+                  status: {anyOf: [&status {$ref: '#/components/schemas/Status'}, {type: 'null'}]}
+                  replayed: {type: boolean}
+                  callback:
+                    type: object
+                    properties: {status: {enum: [watching, refused]}, message: {type: string}}
+        '202':
+          description: Original request active. Poll job_id when present.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, job_id, replayed]
+                properties: {message: {type: string}, job_id: *optional, replayed: {const: true}}
+        '400': *error
+        '401': *error
+        '409':
+          description: Changed input returns message only. An unknown outcome requires checking History and the queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string}
+                  code: {const: outcome_unknown}
+                  job_id: *optional
+        '429': *error
+        default: *error
+  /print-template:
+    post:
+      operationId: printTemplate
+      parameters: [*key]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template, data]
+              additionalProperties: false
+              properties:
+                template: {type: string}
+                preset: {type: string}
+                data: &data
+                  oneOf:
+                    - {type: object}
+                    - {type: array, minItems: 1, maxItems: 500, items: {type: object}}
+                header: {type: object}
+                settings: &settings {$ref: '#/components/schemas/Settings'}
+                callback_url: {type: string, format: uri}
+                callback_ref: {type: string}
+            example: {template: label, data: {sku: A}}
+      responses: *submission
+  /test-page:
+    post:
+      operationId: testPage
+      parameters:
+        - *key
+        - *preset
+        - *printer
+        - *copies
+        - *paper
+        - *url
+        - *ref
+        - {in: query, name: count, schema: {type: integer, minimum: 1, maximum: 50, default: 1}}
+      responses: *submission
+  /job-status:
+    get:
+      operationId: jobStatus
+      parameters:
+        - {in: query, name: job_id, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Spooler state. A gone job has no confirmed outcome.
+          content: {application/json: {schema: *status}}
+        '404': *error
+        default: *error
+webhooks:
+  jobEvent:
+    post:
+      operationId: receiveJobEvent
+      security: []
+      description: |
+        POST to callback_url. Verify the signature over timestamp + "." + raw
+        body using the hexadecimal SHA-256 of the token as the HMAC key.
+        Deduplicate by job_id and event. Return 2xx within 10 seconds, including
+        for duplicates. Delivery retries after 5, 30 and 120 seconds.
+      parameters:
+        - {in: header, name: X-IxPrint-Timestamp, required: true, schema: {type: string}}
+        - {in: header, name: X-IxPrint-Signature, required: true, schema: {type: string, pattern: '^sha256=[0-9a-f]{64}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, job_id, state, success]
+              properties:
+                event: {enum: [job.finished, job.problem]}
+                job_id: {type: string}
+                reference: *optional
+                success: {type: [boolean, 'null']}
+                state: {enum: [completed, sent, failed, gone, timeout, error]}
+                message: *optional
+                printer: {type: string}
+                preset: *optional
+                sheets: {type: integer}
+                time: {type: string, format: date-time}
+      responses:
+        '2XX': {description: Acknowledged}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Label:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        preset: {type: string, description: Uses the default preset when omitted.}
+        data: *data
+        header: {type: object}
+        settings: *settings
+        callback_url: {type: string, format: uri}
+        callback_ref: {type: string}
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        printer: {type: string}
+        copies: *count
+        collate: {type: boolean}
+        orientation: {enum: [auto, portrait, landscape]}
+        paper: {type: string}
+        scale: {type: string}
+        align: {type: string}
+        margins: {type: string}
+        offset_x: {type: number}
+        offset_y: {type: number}
+        pages: {type: string}
+        duplex: {type: string}
+        color: {type: string}
+        tray: {type: string}
+        dpi: {type: integer, minimum: 72, maximum: 600}
+    Status:
+      type: object
+      required: [job_id, state]
+      properties:
+        job_id: {type: string}
+        printer: {type: string}
+        state: {enum: [queued, printing, paused, error, completed, gone, failed, unknown]}
+        position: {type: [integer, 'null']}
+        ahead: {type: [integer, 'null']}
+        message: *optional
+        printer_status: *optional
+        printer_message: *optional
+  responses:
+    Error:
+      description: Request rejected or service unavailable
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties: {message: {type: string}}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ArrowLeft, Check, CircleDot, X } from "lucide-vue-next";
-import { api, type Template } from "@/shared/api";
+import { api, type Template, type TemplateElement } from "@/shared/api";
 import { templateAutoFields, templateFields } from "@/shared/lib/template";
 import DesignCanvas from "./DesignCanvas.vue";
 import DesignApiPanel from "./DesignApiPanel.vue";
@@ -228,8 +228,8 @@ history.bindView(
 setMarkSelection(history.markView);
 const nodeElementIds = (node: DesignNode) => node.kind === "element"
   ? new Set([node.id]) : descendantElementIds(t, node.id);
-function constrainMove(ids: string[], dx: number, dy: number): [number, number] {
-  const boxes = t.elements.filter((element) => ids.includes(element.id)).map((element) => ({ element, box: elementBox(element) }));
+function constrainMove(elements: TemplateElement[], dx: number, dy: number): [number, number] {
+  const boxes = elements.map((element) => ({ element, box: elementBox(element) }));
   if (!boxes.length) return [0, 0];
   const minX = Math.max(...boxes.map(({ box }) => -box.x));
   const maxX = Math.min(...boxes.map(({ box }) => t.width_mm - box.x - box.w));

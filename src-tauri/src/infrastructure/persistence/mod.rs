@@ -6,3 +6,4 @@ pub mod history_store;
 pub mod idempotency_store;
 pub mod incoming_store;
 pub mod remote_store;
+pub mod revisions;

@@ -29,6 +29,10 @@ impl PdfEngine for PdfEngineAdapter {
         layout_engine::build(source, output, settings, default_paper_mm)
     }
 
+    fn preview_pdf(&self, template: &Template, records: &[Record], header: &Record) -> Result<Vec<u8>, String> {
+        template_render::preview_pdf(template, records, header)
+    }
+
     fn render_template(
         &self,
         path: &Path,

@@ -14,6 +14,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  http-contract:
+    name: HTTP contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install openapi-spec-validator==0.7.2 PyYAML==6.0.2
+      - run: python scripts/check-http-contract.py
+
   rust:
     name: Rust (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -102,6 +113,9 @@ jobs:
 
       - name: Build frontend
         run: bun run build
+
+      - name: Test SDK distributions offline
+        run: bun run test:sdk
 
       - name: Test frontend
         run: bun run test

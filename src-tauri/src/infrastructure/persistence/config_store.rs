@@ -24,7 +24,10 @@ impl ConfigStore {
                 let aside =
                     path.with_extension(format!("json.corrupt-{}", chrono::Local::now().format("%Y%m%d%H%M%S")));
                 let _ = fs::rename(&path, aside);
-                read_config(&backup).ok().flatten().unwrap_or_default()
+                let mut recovered = read_config(&backup).ok().flatten().unwrap_or_default();
+                // A backup may predate a revocation.
+                recovered.paired_apps.clear();
+                recovered
             }
         };
         if config.migrate() {

@@ -12,12 +12,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-struct CountingPrinter(Arc<AtomicUsize>);
+struct CountingPrinter(Arc<AtomicUsize>, Option<&'static str>);
 
 impl PrinterGateway for CountingPrinter {
     fn list_printers(&self) -> Vec<Printer> {
+        let Some(name) = self.1 else { return Vec::new() };
         vec![Printer {
-            name: "Office".into(),
+            name: name.into(),
             status: "Ready".into(),
             message: None,
             shared: String::new(),
@@ -441,14 +442,15 @@ async fn idempotent_success_replays_without_a_second_printer_submission() {
     let state = state();
     let printer_calls = Arc::new(AtomicUsize::new(0));
     let mut owned_state = Arc::try_unwrap(state).ok().unwrap();
-    owned_state.printer_gateway = Arc::new(CountingPrinter(printer_calls.clone()));
+    owned_state.printer_gateway = Arc::new(CountingPrinter(printer_calls.clone(), Some("Office")));
     owned_state.pdf_engine = Arc::new(TestPdf);
     let state = Arc::new(owned_state);
     let design: Template = serde_json::from_value(serde_json::json!({
         "width_mm": 60,
         "height_mm": 40,
         "sample": {"sku": "sample"},
-        "elements": []
+        "required_fields": ["sku"],
+        "elements": [{"type":"text", "x":1, "y":1, "w":40, "h":8, "text":"{{sku}}"}]
     }))
     .unwrap();
     state
@@ -465,25 +467,39 @@ async fn idempotent_success_replays_without_a_second_printer_submission() {
         })
         .unwrap();
     let app = test::init_service(App::new().app_data(web::Data::new(state.clone())).configure(routes)).await;
+    let fixtures: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../docs/integrations/http-fixtures.json")).unwrap();
+    let unsupported = test::TestRequest::post()
+        .uri("/print")
+        .set_json(&fixtures["v2"]["request"])
+        .to_request();
+    let rejected = test::call_service(&app, unsupported).await;
+    assert_eq!(rejected.status().as_u16(), 400);
+    assert_eq!(printer_calls.load(Ordering::SeqCst), 0);
+
+    let legacy = &fixtures["legacy"];
     let send = || {
         test::TestRequest::post()
             .uri("/print")
             .insert_header(("Content-Type", "application/json"))
             .insert_header(("Idempotency-Key", "logical-label-123"))
-            .set_payload(r#"{"preset":"label","data":{"sku":"A"},"settings":{"printer":"Office"}}"#)
+            .set_json(&legacy["request"])
             .to_request()
     };
     let check = test::TestRequest::post()
         .uri("/preflight")
-        .set_json(serde_json::json!({"preset":"label","data":{"sku":"A"},"settings":{"printer":"Office"}}))
+        .set_json(&legacy["request"])
         .to_request();
     let report: serde_json::Value = test::call_and_read_body_json(&app, check).await;
-    assert_eq!(report["valid"], true);
+    assert_eq!(report, legacy["preflight"]);
     assert_eq!(printer_calls.load(Ordering::SeqCst), 0);
     let first = test::call_service(&app, send()).await;
     assert_eq!(first.status().as_u16(), 200);
     let first: serde_json::Value = test::read_body_json(first).await;
     assert_eq!(first["replayed"], false);
+    for key in legacy["submissionKeys"].as_array().unwrap() {
+        assert!(first.get(key.as_str().unwrap()).is_some(), "Missing {key}");
+    }
 
     let replay = test::call_service(&app, send()).await;
     assert_eq!(replay.status().as_u16(), 200);
@@ -1007,7 +1023,7 @@ async fn forwarded_retries_match_pdf_and_copies_before_replaying() {
     use crate::infrastructure::persistence::incoming_store::IncomingStore;
     let mut state = Arc::try_unwrap(state()).ok().unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
-    state.printer_gateway = Arc::new(CountingPrinter(calls.clone()));
+    state.printer_gateway = Arc::new(CountingPrinter(calls.clone(), Some("Office")));
     state.pdf_engine = Arc::new(TestPdf);
     let root = state.jobs_dir.join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir_all(&root).unwrap();
@@ -1034,3 +1050,127 @@ async fn forwarded_retries_match_pdf_and_copies_before_replaying() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[actix_web::test]
+async fn simulation_never_submits_even_to_a_printer_named_ix_print_test() {
+    use crate::application::{pairing, revisions::Revision};
+    use crate::infrastructure::pdf::{layout_engine, PdfEngineAdapter};
+    use serde_json::{json, Value};
+
+    const ORIGIN: &str = "http://localhost:5173";
+    const HASH: &str = "4ad7f9f135b070c0465e06761c1e015b6441586ae270bac2a67ab4f00ca89119";
+    let bundle: Value = serde_json::from_str(include_str!("../../../../examples/starter-label.json")).unwrap();
+    let design = bundle["presets"]["starter-label"]["design"].clone();
+    for (available, printer) in [
+        (true, None),
+        (true, Some("ix.print Test")),
+        (false, Some("ix.print Test")),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut owned = Arc::try_unwrap(state()).ok().unwrap();
+        owned.printer_gateway = Arc::new(CountingPrinter(calls.clone(), printer));
+        if available {
+            layout_engine::tests::init_for_tests();
+            owned.pdf_engine = Arc::new(PdfEngineAdapter);
+        }
+        let state = Arc::new(owned);
+        state
+            .config
+            .update(&mut |c| {
+                c.bridge_enabled = true;
+                c.require_token = true;
+                Ok(())
+            })
+            .unwrap();
+        let secret = pairing::grant(&state, ORIGIN).unwrap();
+        let revision = Revision::verified("label", HASH, design.clone()).unwrap();
+        state.revisions.register(ORIGIN, "label", &revision, None).unwrap();
+        let app = test::init_service(
+            App::new()
+                .wrap(cors::cors(state.clone()))
+                .wrap(security::security_headers())
+                .app_data(web::Data::new(state.clone()))
+                .configure(routes),
+        )
+        .await;
+        let post = |path: &str, data: Value| {
+            test::TestRequest::post()
+                .uri(path)
+                .peer_addr("127.0.0.1:42000".parse().unwrap())
+                .insert_header(("Host", "127.0.0.1:18032"))
+                .insert_header(("Origin", ORIGIN))
+                .insert_header(("Authorization", format!("Bearer {secret}")))
+                .set_json(data)
+                .to_request()
+        };
+        let unauthorized = test::TestRequest::post()
+            .uri("/v2/preview")
+            .set_json(json!({"preset":"label","data":{"sku":"hidden"}}))
+            .to_request();
+        assert_eq!(test::call_service(&app, unauthorized).await.status(), 401);
+        for (body, expected) in [
+            (json!({"preset":"label","data":[]}), 422),
+            (json!({"preset":"label","data":{"sku":"A"},"simulate":false}), 422),
+            (
+                json!({"preset":"label","data":{"sku":"A"},"revision":"0".repeat(64)}),
+                404,
+            ),
+            (
+                json!({"preset":"label","data":{"sku":"A"},"callback_url":"https://example.com"}),
+                422,
+            ),
+        ] {
+            assert_eq!(
+                test::call_service(&app, post("/v2/preview", body))
+                    .await
+                    .status()
+                    .as_u16(),
+                expected
+            );
+        }
+        let mut input = json!({"preset":"label", "data":[{"sku":"TEST-A"},{"sku":"TEST-B"}],"simulate":true});
+        let report: Value = test::call_and_read_body_json(&app, post("/v2/preflight", input.clone())).await;
+        assert_eq!(
+            report,
+            json!({"preset":"label","revision":HASH,"records":2,"printer":null,"media":"60x40mm"})
+        );
+        input["revision"] = report["revision"].clone();
+        if let Some(name) = printer {
+            input["settings"] = json!({"printer":name});
+        }
+        for path in ["/v2/preflight", "/v2/preview"] {
+            let invalid = json!({"preset":"label","data":[{"sku":"A"},{"sku":" "},{}]});
+            let response = test::call_service(&app, post(path, invalid)).await;
+            assert_eq!(response.status(), 422);
+            let failure: Value = test::read_body_json(response).await;
+            assert_eq!(
+                failure["fields"],
+                json!({"data[1].sku":"Required","data[2].sku":"Required"})
+            );
+        }
+        let response = test::call_service(&app, post("/v2/preview", input)).await;
+        if available {
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers().get("content-type").unwrap(), "application/pdf");
+            assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+            let bytes = test::read_body(response).await;
+            let pdfium = layout_engine::pdfium().unwrap();
+            let doc = pdfium.load_pdf_from_byte_slice(&bytes, None).unwrap();
+            assert_eq!(doc.pages().len(), 2);
+            for (index, expected) in ["TEST-A", "TEST-B"].iter().enumerate() {
+                let page = doc.pages().get(index as i32).unwrap();
+                assert!(page.text().unwrap().all().contains(expected));
+            }
+        } else {
+            assert_eq!(response.status(), 503);
+            let failure: Value = test::read_body_json(response).await;
+            assert_eq!(failure["code"], "simulation_unavailable");
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(state.history.days().is_empty());
+        assert!(!state.jobs_dir.exists());
+    }
+}
+
+mod physical_jobs_tests;
+mod first_preview;

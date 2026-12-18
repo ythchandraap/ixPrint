@@ -127,11 +127,13 @@ fn store_persists_and_keeps_backup() {
     store
         .update(|c| {
             c.presets.insert("a".into(), preset("X"));
+            c.paired_apps.insert("https://example.org".into(), "old-hash".into());
             Ok(())
         })
         .unwrap();
     store
         .update(|c| {
+            c.paired_apps.clear();
             c.default_preset = Some("a".into());
             Ok(())
         })
@@ -147,5 +149,6 @@ fn store_persists_and_keeps_backup() {
     fs::write(dir.join("config.json"), "{broken").unwrap();
     let recovered = ConfigStore::load(&dir).get();
     assert!(recovered.presets.contains_key("a"));
+    assert!(recovered.paired_apps.is_empty());
     let _ = fs::remove_dir_all(dir);
 }

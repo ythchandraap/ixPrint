@@ -195,6 +195,21 @@ fn build<'a>(
 
 /// Writes the filled design to `path`. `header` holds values shared by every page.
 pub fn render(path: &Path, template: &Template, records: &[Record], header: &Record) -> Result<(), String> {
+    validate_input(template, records)?;
+    let pdfium = pdfium()?;
+    let doc = build(&pdfium, template, records, header)?;
+    doc.save_to_file(path)
+        .map_err(|e| format!("Failed to save template PDF: {}", e))
+}
+
+pub fn preview_pdf(template: &Template, records: &[Record], header: &Record) -> Result<Vec<u8>, String> {
+    validate_input(template, records)?;
+    let pdfium = pdfium()?;
+    let doc = build(&pdfium, template, records, header)?;
+    doc.save_to_bytes().map_err(|e| e.to_string())
+}
+
+fn validate_input(template: &Template, records: &[Record]) -> Result<(), String> {
     template.validate()?;
     if records.is_empty() {
         return Err("Data is empty: send at least one record".into());
@@ -202,10 +217,7 @@ pub fn render(path: &Path, template: &Template, records: &[Record], header: &Rec
     if records.len() > MAX_RECORDS {
         return Err(format!("at most {} records per job", MAX_RECORDS));
     }
-    let pdfium = pdfium()?;
-    let doc = build(&pdfium, template, records, header)?;
-    doc.save_to_file(path)
-        .map_err(|e| format!("Failed to save template PDF: {}", e))
+    Ok(())
 }
 
 /// The first `max_pages` printed pages as PNGs, for a print preview.

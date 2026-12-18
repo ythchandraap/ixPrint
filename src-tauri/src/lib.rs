@@ -84,7 +84,29 @@ pub fn run() {
                 }
                 let incoming_documents = IncomingStore::new(data_dir.join("incoming-documents"));
 
+                let desktop = app.handle().clone();
                 let state = Arc::new(AppState {
+                    revisions: infrastructure::persistence::revisions::open(&data_dir),
+                    pairing: application::pairing::Pairing::new(move |request, reply| {
+                        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+                        use application::pairing::Consent;
+                        let (title, action, message) = match request {
+                            Consent::Connect(origin) => ("Connect to ix.print?", "Allow", format!(
+                                "{origin}\n\nAllow this site to see local printers, manage its own presets and submit print jobs? \
+                                 Only allow a request you just started. Access lasts until revoked in Settings → API. \
+                                 This request expires in 60 seconds."
+                            )),
+                            Consent::Media { app, name, from, to } => ("Change label media?", "Confirm", format!(
+                                "{app}\n{name}\n\nChange media from {from} to {to}? Check the loaded paper. Calibration for the previous size will not carry over."
+                            )),
+                        };
+                        desktop
+                            .dialog()
+                            .message(message)
+                            .title(title)
+                            .buttons(MessageDialogButtons::OkCancelCustom(action.into(), "Deny".into()))
+                            .show(reply);
+                    }),
                     config: Arc::new(config),
                     desktop_key: uuid::Uuid::new_v4().to_string(),
                     remotes: Arc::new(remotes),

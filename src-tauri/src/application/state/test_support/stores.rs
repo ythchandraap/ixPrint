@@ -11,6 +11,23 @@ pub(super) struct MemoryIdempotency {
 }
 
 impl IdempotencyRepository for MemoryIdempotency {
+    fn lookup_bound(
+        &self,
+        _: &str,
+        _: crate::application::ports::JobLookup<'_>,
+    ) -> Result<Option<crate::application::ports::StoredJob>, String> {
+        Err("Use the persistent store for v2 job tests".into())
+    }
+    fn reserve_bound(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: crate::application::ports::JobBinding,
+    ) -> Result<bool, String> {
+        Err("Use the persistent store for v2 job tests".into())
+    }
+
     fn reserve(
         &self,
         key_hash: &str,

@@ -3,7 +3,11 @@ pub mod auth_guard;
 pub mod cors;
 pub mod dto;
 pub mod handlers;
+mod pairing;
+mod physical_jobs;
+mod revisions;
 pub mod security;
+mod simulation;
 
 #[cfg(test)]
 mod tests;
@@ -17,7 +21,33 @@ use std::sync::Arc;
 pub type State = web::Data<Arc<AppState>>;
 
 pub fn routes(cfg: &mut web::ServiceConfig) {
-    cfg.route("/", web::get().to(handlers::meta::hello))
+    cfg.route("/v2/capabilities", web::get().to(pairing::capabilities))
+        .service(
+            web::resource("/v2/pairings")
+                .app_data(web::JsonConfig::default().limit(512))
+                .route(web::post().to(pairing::pair)),
+        )
+        .service(
+            web::resource("/v2/preflight")
+                .app_data(web::JsonConfig::default().limit(dto::MAX_JSON_BYTES))
+                .route(web::post().to(simulation::preflight)),
+        )
+        .service(
+            web::resource("/v2/preview")
+                .app_data(web::JsonConfig::default().limit(dto::MAX_JSON_BYTES))
+                .route(web::post().to(simulation::preview)),
+        )
+        .route("/v2/jobs", web::post().to(physical_jobs::submit))
+        .route("/v2/jobs/by-key", web::get().to(physical_jobs::lookup))
+        .route("/v2/jobs/{id}", web::get().to(physical_jobs::lookup))
+        .route("/v2/printers", web::get().to(pairing::printers))
+        .route("/v2/presets", web::get().to(revisions::list))
+        .service(
+            web::resource("/v2/presets/{name}/revisions/{hash}")
+                .app_data(web::JsonConfig::default().limit(dto::MAX_JSON_BYTES))
+                .route(web::put().to(revisions::register)),
+        )
+        .route("/", web::get().to(handlers::meta::hello))
         .route("/docs", web::get().to(handlers::meta::docs))
         .route("/list-printer", web::get().to(handlers::printers::list_printers))
         .route("/printer-capabilities", web::get().to(handlers::printers::capabilities))

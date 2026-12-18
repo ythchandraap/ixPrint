@@ -1,0 +1,18 @@
+{
+  "legacy": {
+    "request": {"preset":"label","data":{"sku":"A"},"settings":{"printer":"Office"}},
+    "preflight": {"valid":true,"errors":[],"fields":["sku"],"required_fields":["sku"],"records":1},
+    "submissionKeys": ["job_id","message","preset","printer","replayed","sheets","spooler_job","status"]
+  },
+  "v2": {
+    "request": {"preset":"label","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","data":{"sku":"A"}},
+    "errors": [
+      [401, {"code":"unauthorized","message":"Pair this application."}],
+      [403, {"code":"forbidden","message":"Access denied."}],
+      [409, {"code":"idempotency_conflict","message":"This key identifies a different request."}],
+      [409, {"code":"outcome_unknown","message":"Check History before printing again.","job_id":"j1"}],
+      [422, {"code":"validation_failed","message":"Record 1 is missing sku.","fields":{"data[0].sku":"Required"}}],
+      [429, {"code":"rate_limited","message":"Wait before retrying."}]
+    ]
+  }
+}

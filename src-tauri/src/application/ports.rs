@@ -43,7 +43,31 @@ pub enum OperationState {
     Unknown,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct JobBinding {
+    pub owner: String,
+    pub revision: Option<String>,
+    pub settings_hash: String,
+    pub created: u64,
+}
+
+pub enum StoredJob {
+    Expired,
+    Current {
+        id: String,
+        fingerprint: String,
+        state: OperationState,
+    },
+}
+
+pub enum JobLookup<'a> {
+    Key(&'a str),
+    Id(&'a str),
+}
+
 pub trait IdempotencyRepository: Send + Sync {
+    fn lookup_bound(&self, owner: &str, lookup: JobLookup<'_>) -> Result<Option<StoredJob>, String>;
+    fn reserve_bound(&self, key: &str, fingerprint: &str, id: &str, binding: JobBinding) -> Result<bool, String>;
     /// Atomically reserve a key before the spooler is contacted.
     fn reserve(&self, key_hash: &str, fingerprint: &str, job_id: &str) -> Result<Reservation, String>;
     fn operation_state(&self, job_id: &str) -> Result<Option<OperationState>, String>;
@@ -156,6 +180,9 @@ pub trait PdfEngine: Send + Sync {
         settings: &JobSettings,
         default_paper_mm: (f32, f32),
     ) -> Result<LayoutResult, String>;
+    fn preview_pdf(&self, _template: &Template, _records: &[Record], _header: &Record) -> Result<Vec<u8>, String> {
+        Err("PDF preview unavailable".into())
+    }
     fn render_template(
         &self,
         path: &Path,

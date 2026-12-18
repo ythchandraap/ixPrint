@@ -1,0 +1,17 @@
+{
+  "format": "ixprint-presets",
+  "version": 2,
+  "presets": {
+    "starter-label": {
+      "design": {
+        "width_mm": 60,
+        "height_mm": 40,
+        "elements": [
+          { "type": "text", "x": 4, "y": 6, "w": 52, "h": 10, "text": "{{sku}}" }
+        ],
+        "required_fields": ["sku"],
+        "sample": { "sku": "DEMO-001" }
+      }
+    }
+  }
+}

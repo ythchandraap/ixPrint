@@ -19,8 +19,44 @@ const listingBusy = ref(false);
 const fresh = ref<{ name: string; token: string } | null>(null);
 const usage = ref<Record<string, TokenUse>>({});
 let timer: number | undefined;
+const apps = ref<string[]>([]);
+const appsError = ref(false);
+const revoking = ref("");
+let refreshId = 0;
+
+async function loadApps() {
+  const id = ++refreshId;
+  try {
+    const origins = await api.connectedApps();
+    if (id !== refreshId) return;
+    apps.value = origins;
+    appsError.value = false;
+  } catch {
+    if (id === refreshId) appsError.value = true;
+  }
+}
+
+async function disconnect(origin: string) {
+  if (revoking.value) return;
+  revoking.value = origin;
+  try {
+    if (!(await confirm(`Revoke access for ${origin}? This site will need your approval to reconnect.`, {
+      title: "ix.print",
+      kind: "warning",
+    }))) return;
+    await api.revokeApp(origin);
+    refreshId++;
+    apps.value = apps.value.filter((app) => app !== origin);
+    emit("notify", "Access revoked");
+  } catch (e) {
+    emit("notify", errorText(e), true);
+  } finally {
+    revoking.value = "";
+  }
+}
 
 async function loadUsage() {
+  void loadApps();
   try {
     usage.value = await api.tokenUsage();
   } catch {
@@ -124,13 +160,25 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle:
 
 <template>
   <section class="stack">
+    <fieldset class="stack tight">
+      <legend>Connected apps</legend>
+      <p v-if="appsError" role="alert" class="warn-text">Could not refresh connections. Retrying in 5 seconds.</p>
+      <p v-else-if="!apps.length" class="hint">Approve a connection in ix.print when a local browser app requests access.</p>
+      <div v-for="origin in apps" :key="origin" class="row">
+        <code class="grow min0 app-origin">{{ origin }}</code>
+        <button class="danger" :disabled="!!revoking" :aria-label="`Revoke access for ${origin}`" @click="disconnect(origin)">
+          Revoke
+        </button>
+      </div>
+    </fieldset>
+
     <div :class="['card', 'stack', 'tight', config.require_token ? 'secure' : 'open']">
       <label class="row check">
         <input type="checkbox" :checked="config.require_token" @change="toggleRequired" />
         <strong class="grow">Require a token to access the API</strong>
       </label>
       <p v-if="config.require_token && !config.tokens.length" class="warn-text small-text">
-        No tokens yet — all requests are rejected until one exists.
+        Create a token for clients that use the original API. Paired apps use separate credentials.
       </p>
       <p v-else-if="config.require_token" class="hint">
         Only apps with a valid token can use port {{ config.server_port }}.
@@ -207,7 +255,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle:
       <p v-if="anyOrigin()" class="warn-text small-text">
         ⚠ <code>*</code> allows every website. Replace it with your web app's address, then remove <code>*</code>.
       </p>
-      <p v-else-if="!config.allowed_origins.length" class="hint">No website can call the API from a browser yet.</p>
+      <p v-else-if="!config.allowed_origins.length" class="hint">No websites are allowed on the original API.</p>
       <div v-for="o in config.allowed_origins" :key="o" class="card row">
         <Globe :size="16" />
         <code class="grow truncate">{{ o === "*" ? "* (all websites)" : o }}</code>
@@ -243,6 +291,10 @@ X-Api-Token: fxp_…
   border-color: var(--brand);
   background: var(--brand-pale);
   color: var(--text);
+}
+.app-origin {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
 }
 .token {
   font-family: var(--font-mono);

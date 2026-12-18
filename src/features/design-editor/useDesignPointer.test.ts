@@ -80,8 +80,8 @@ it("moves all group descendants by one clamped delta in a single gesture", () =>
       pointer = useDesignPointer(template, selected, computed(() => -1), computed(() => 2), ref(false),
         (node) => new Set(node.kind === "group" ? ["one", "two"] : [node.id]),
         () => ({ kind: "group", id: "group" }), (node) => { selected.value = [node]; },
-        (ids, dx, dy) => {
-          const boxes = template.elements.filter((element): element is Extract<TemplateElement, { type: "rect" }> => element.type === "rect" && ids.includes(element.id));
+        (elements, dx, dy) => {
+          const boxes = elements.filter((element): element is Extract<TemplateElement, { type: "rect" }> => element.type === "rect");
           const maxDx = Math.min(...boxes.map((element) => template.width_mm - element.x - element.w));
           return [Math.min(dx, maxDx), dy];
         }, { beginTransaction() { begins++; }, endTransaction() { ends++; } });
@@ -89,6 +89,8 @@ it("moves all group descendants by one clamped delta in a single gesture", () =>
     },
   }));
   pointer.startDrag({ clientX: 100, clientY: 100, currentTarget: document.createElement("span"), preventDefault() {}, stopPropagation() {} } as unknown as PointerEvent, 0, "move");
+  window.dispatchEvent(new MouseEvent("pointermove", { clientX: 180, clientY: 110 }));
+  expect(template.elements).toMatchObject([{ x: 20 }, { x: 60 }]);
   window.dispatchEvent(new MouseEvent("pointermove", { clientX: 180, clientY: 110 }));
   window.dispatchEvent(new Event("pointerup"));
   expect(template.elements.map((element) => element.type === "line" ? [element.x1, element.y1] : [element.x, element.y])).toEqual([[20, 15], [60, 15]]);

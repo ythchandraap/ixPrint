@@ -98,6 +98,8 @@ pub struct Config {
     pub lan_access: bool,
     #[serde(default)]
     pub tokens: Vec<ApiToken>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paired_apps: BTreeMap<String, String>,
     /// Version 1 templates; moved into `presets` when the config is loaded.
     #[serde(default, skip_serializing)]
     pub templates: BTreeMap<String, LegacyTemplate>,
@@ -121,6 +123,7 @@ impl Default for Config {
             bridge_enabled: true,
             lan_access: true,
             tokens: Vec::new(),
+            paired_apps: BTreeMap::new(),
             templates: BTreeMap::new(),
         }
     }

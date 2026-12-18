@@ -6,7 +6,7 @@ import type { DesignNode } from "./useDesignLayers";
 export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 export type PointerAction = "move" | "end1" | "end2" | ResizeHandle;
 type Drag =
-  | { kind: "move"; ids: string[]; startX: number; startY: number; origins: Map<string, TemplateElement> }
+  | { kind: "move"; startX: number; startY: number; origins: TemplateElement[] }
   | { kind: "resize"; handle: ResizeHandle; id: string; startX: number; startY: number; origin: TemplateElement }
   | { kind: "end"; id: string; end: 1 | 2; startX: number; startY: number; origin: TemplateElement };
 const snap = (value: number) => Math.round(value / 0.5) * 0.5;
@@ -21,7 +21,7 @@ export function useDesignPointer(
   nodeElementIds: (node: DesignNode) => Set<string>,
   resolveElement: (id: string) => DesignNode | null,
   selectNode: (node: DesignNode, additive?: boolean) => void,
-  constrainMove: (ids: string[], dx: number, dy: number) => [number, number],
+  constrainMove: (elements: TemplateElement[], dx: number, dy: number) => [number, number],
   history: { beginTransaction: () => void; endTransaction: () => void },
 ) {
   let drag: Drag | null = null;
@@ -34,14 +34,11 @@ export function useDesignPointer(
   }
 
   function applyDelta(ids: string[], rawDx: number, rawDy: number) {
-    const uniqueIds = [...new Set(ids)];
+    const elements = template.elements.filter((element) => ids.includes(element.id));
     const dx = snapEnabled.value ? snap(rawDx) : Math.round(rawDx * 100) / 100;
     const dy = snapEnabled.value ? snap(rawDy) : Math.round(rawDy * 100) / 100;
-    const [limitedX, limitedY] = constrainMove(uniqueIds, dx, dy);
-    for (const id of uniqueIds) {
-      const element = template.elements.find((item) => item.id === id);
-      if (element) translate(element, limitedX, limitedY);
-    }
+    const [limitedX, limitedY] = constrainMove(elements, dx, dy);
+    for (const element of elements) translate(element, limitedX, limitedY);
     return [limitedX, limitedY] as const;
   }
 
@@ -63,11 +60,10 @@ export function useDesignPointer(
     const dx = (event.clientX - active.startX) / scale.value;
     const dy = (event.clientY - active.startY) / scale.value;
     if (active.kind === "move") {
-      const [limitedX, limitedY] = constrainMove(active.ids, snapEnabled.value ? snap(dx) : dx, snapEnabled.value ? snap(dy) : dy);
-      for (const id of active.ids) {
-        const element = template.elements.find((item) => item.id === id);
-        const origin = active.origins.get(id);
-        if (element && origin) { Object.assign(element, clone(origin)); translate(element, limitedX, limitedY); }
+      const [limitedX, limitedY] = constrainMove(active.origins, snapEnabled.value ? snap(dx) : dx, snapEnabled.value ? snap(dy) : dy);
+      for (const origin of active.origins) {
+        const element = template.elements.find((item) => item.id === origin.id);
+        if (element) { Object.assign(element, origin); translate(element, limitedX, limitedY); }
       }
       return;
     }
@@ -123,9 +119,9 @@ export function useDesignPointer(
     const selectedNodes = selected ? selection.value : [node];
     history.beginTransaction();
     if (kind === "move") {
-      const ids = [...new Set(selectedNodes.flatMap((item) => [...nodeElementIds(item)]))];
-      drag = { kind: "move", ids, startX: event.clientX, startY: event.clientY,
-        origins: new Map(ids.flatMap((id) => { const item = template.elements.find((entry) => entry.id === id); return item ? [[id, clone(item)] as const] : []; })) };
+      const ids = new Set(selectedNodes.flatMap((item) => [...nodeElementIds(item)]));
+      const origins = template.elements.filter((item) => ids.has(item.id)).map(clone);
+      drag = { kind: "move", startX: event.clientX, startY: event.clientY, origins };
     } else {
       selectNode({ kind: "element", id: element.id });
       const origin = clone(element);
