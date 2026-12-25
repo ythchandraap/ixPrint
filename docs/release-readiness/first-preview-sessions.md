@@ -1,6 +1,6 @@
 # Lembar uji P0 · Preview pertama ix.print
 
-**Status awal — belum ada sesi peserta.** Salin lembar ini untuk setiap putaran. Gunakan kode peserta saja. Jangan menyimpan nama, token, alamat internal, isi dokumen asli, atau rekaman jaringan mentah.
+**Status awal — belum ada sesi peserta.** [Hasil simulasi otomatis](first-preview.md) dicatat terpisah. Salin lembar ini untuk setiap putaran. Gunakan kode peserta saja. Jangan menyimpan nama, token, alamat internal, isi dokumen asli, atau rekaman jaringan mentah.
 
 Tanggal ____ · Pengamat ____ · Build desktop ____ · SDK ____ · Sistem operasi ____ · Browser ____ · Putaran ____
 
@@ -33,6 +33,18 @@ Gunakan detik untuk semua waktu. Tulis 0 hanya jika benar-benar diamati. Tanda �
 | J2 | Script | — | — | — | — | — | — | — | — | — | — |
 | J3 | Script | — | — | — | — | — | — | — | — | — | — |
 | J4 | Script | — | — | — | — | — | — | — | — | — | — |
+
+### Periksa hasil secara lokal
+
+Salin lembar kosong ini ke file terpisah untuk setiap putaran. Pertahankan judul kolom, urutan, dan ID. Isi durasi dalam detik tanpa satuan, misalnya `289,5`. Untuk instalasi desktop yang tidak diamati tulis `tidak diukur`. Isi izin sebagai `1 + 0`, jumlah prompt browser, input manual dan job OS sebagai bilangan bulat, serta bantuan dan kebenaran kedua PDF sebagai `ya` atau `tidak`. Kolom Lulus hanya untuk catatan pengamat. Pemeriksa menghitung ulang hasil dari pengukuran.
+
+Dari direktori proyek, jalankan perintah berikut dengan lokasi salinan Anda.
+
+```sh
+node scripts/check-preview-sessions.mjs ./putaran-01.md
+```
+
+Hasil hanya tampil di terminal. Pemeriksa tidak mengirim data atau membaca isi log hambatan untuk penilaian. Kode keluar 0 berarti target simulasi terpenuhi, 1 berarti data belum lengkap atau target belum tercapai, dan 2 berarti format atau file perlu diperiksa. Tinjau log dan bukti uji ulang secara manual. Jangan gunakan angka dari tes otomatis sebagai pengganti peserta.
 
 ### Log hambatan dan uji ulang
 

@@ -12,8 +12,14 @@ const read = (path) => readFileSync(path, "utf8");
 const guide = read("sdk/README.md");
 const snippet = (part, language) => part.split("```" + language + "\n")[1].split("```")[0];
 const section = guide.split("### " + mode + "\n")[1];
-const main = snippet(section, "js");
-assert.match(main, /simulate: true/);
+const example = snippet(section, "js");
+assert.match(example, /simulate: true/);
+// The follow-up uses the same client but only the installed name, without a bundle.
+const main =
+  example +
+  `
+window.runBatch = () => ixprint.print("starter-label", [{ sku: "BATCH-A" }, { sku: "BATCH-B" }], { simulate: true });
+`;
 const html = snippet(guide, "html") + snippet(section, "html");
 writeFileSync(join(dir, "main.js"), main);
 const files = new Map([["/", html]]);
@@ -86,14 +92,28 @@ try {
   }
   assert.deepEqual(errors, []);
   await page.fill("#sku", "");
-  const invalid = page.waitForEvent("pageerror", { timeout: 5000 });
   await page.click("#simulate");
-  assert.match((await invalid).message, /Record 1 requires "sku". Enter a value/);
-  assert.equal(await page.getAttribute("#preview", "src"), previous);
-  assert.equal(routes.filter((p) => p === "/v2/preflight").length, 3);
+  await page
+    .frameLocator("#preview")
+    .getByText('Record 1 requires "sku". Enter a value and try again.', { exact: true })
+    .waitFor({ timeout: 5000 });
+  assert.notEqual(await page.getAttribute("#preview", "src"), previous);
+  assert.deepEqual(errors, []);
+  const beforeBatch = routes.length;
+  const batch = await page.evaluate(async () => {
+    const { pdf, report } = await window.runBatch();
+    return { records: report.records, revision: report.revision, bytes: [...new Uint8Array(await pdf.arrayBuffer())] };
+  });
+  assert.equal(batch.records, 2);
+  assert.ok(routes.includes("/v2/presets/starter-label/revisions/" + batch.revision));
+  assert.deepEqual(routes.slice(beforeBatch), ["/v2/preflight", "/v2/preview"]);
+  const bytes = Buffer.from(batch.bytes);
+  assert.doesNotMatch(bytes.toString("latin1"), /ixp_|Bearer /);
+  writeFileSync(join(dir, "batch.pdf"), bytes);
+  assert.equal(routes.filter((p) => p === "/v2/preflight").length, 4);
   assert.equal(new Set(routes.filter((p) => p.startsWith("/v2/presets/"))).size, 1);
   assert.equal(routes.filter((p) => p === "/v2/pairings").length, 1);
-  assert.equal(routes.filter((p) => p === "/v2/preview").length, 2);
+  assert.equal(routes.filter((p) => p === "/v2/preview").length, 3);
   assert.ok(!routes.some((p) => p.startsWith("/v2/jobs") || p === "/print"));
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
 } finally {

@@ -68,22 +68,25 @@ async fn first_preview_from_quickstart() {
         .await;
         handle.stop(false).await;
         task.await.unwrap().unwrap();
-        let files = ["DEMO-001", "DEMO-002"].map(|sku| std::fs::read(dir.join(format!("{sku}.pdf"))));
+        let files = ["DEMO-001", "DEMO-002", "batch"].map(|sku| std::fs::read(dir.join(format!("{sku}.pdf"))));
         std::fs::remove_dir_all(dir).unwrap();
         assert!(status.unwrap().unwrap().success());
         assert_eq!(prompts.load(Ordering::SeqCst), 1);
         assert_eq!(prints.load(Ordering::SeqCst), 0);
         assert!(state.history.days().is_empty());
         assert_eq!(state.revisions.list(SITE).unwrap().len(), 1);
-        for (file, expected) in files.into_iter().zip(["DEMO-001", "DEMO-002"]) {
+        let pages: [&[&str]; 3] = [&["DEMO-001"], &["DEMO-002"], &["BATCH-A", "BATCH-B"]];
+        for (file, expected) in files.into_iter().zip(pages) {
             let bytes = file.unwrap();
             let pdfium = layout_engine::pdfium().unwrap();
             let doc = pdfium.load_pdf_from_byte_slice(&bytes, None).unwrap();
-            assert_eq!(doc.pages().len(), 1);
-            let page = doc.pages().get(0).unwrap();
-            assert_eq!(page.text().unwrap().all().trim(), expected);
-            assert!((page.width().value * 25.4 / 72.0 - 60.0).abs() < 0.1);
-            assert!((page.height().value * 25.4 / 72.0 - 40.0).abs() < 0.1);
+            assert_eq!(doc.pages().len() as usize, expected.len());
+            for (index, sku) in expected.iter().enumerate() {
+                let page = doc.pages().get(index as i32).unwrap();
+                assert_eq!(page.text().unwrap().all().trim(), *sku);
+                assert!((page.width().value * 25.4 / 72.0 - 60.0).abs() < 0.1);
+                assert!((page.height().value * 25.4 / 72.0 - 40.0).abs() < 0.1);
+            }
         }
     }
 }

@@ -6,6 +6,8 @@ simulated adapters, and successful builds do not count as device verification.
 Attach evidence such as installer checksum, OS build, printer model/driver,
 media, ix.print version, request/job ID, timestamp, and sanitized logs.
 
+See the [automated first-preview results](first-preview.md) and [developer session worksheet](first-preview-sessions.md) for the separate simulator checks.
+
 ## Installer and first-run checks
 
 | Platform and architecture | Installer / signature | Clean install → configure → first print | Upgrade | Uninstall / data preservation | Status / evidence |

@@ -42,7 +42,9 @@ import { ixprint } from "@ixprint/sdk";
 
 document.querySelector("#simulate").onclick = async () => {
   document.querySelector("#preview").src = URL.createObjectURL(
-    (await ixprint.print(ixprint.starterLabel, { sku: document.querySelector("#sku").value }, { simulate: true })).pdf
+    await ixprint.print(ixprint.starterLabel, { sku: document.querySelector("#sku").value }, { simulate: true })
+      .then(({ pdf }) => pdf)
+      .catch(error => new Blob([error.message], { type: "text/plain;charset=utf-8" }))
   );
 };
 ```
@@ -61,7 +63,9 @@ Paste this into `main.js`.
 ```js
 document.querySelector("#simulate").onclick = async () => {
   document.querySelector("#preview").src = URL.createObjectURL(
-    (await ixprint.print(ixprint.starterLabel, { sku: document.querySelector("#sku").value }, { simulate: true })).pdf
+    await ixprint.print(ixprint.starterLabel, { sku: document.querySelector("#sku").value }, { simulate: true })
+      .then(({ pdf }) => pdf)
+      .catch(error => new Blob([error.message], { type: "text/plain;charset=utf-8" }))
   );
 };
 ```
@@ -76,9 +80,9 @@ In a long-lived app, revoke each old object URL when its viewer closes. If your 
 
 | Symptom | What to check |
 | --- | --- |
-| No preview | Inspect the browser console. Check the script paths, local network permission and whether the page is on localhost or HTTPS. |
+| No preview | Check the preview area and browser console. Verify the script paths, local network permission and whether the page is on localhost or HTTPS. |
 | `pairing_denied` or `pairing_expired` | Check the origin in the desktop prompt. Wait at least ten seconds, then initiate a new preview if you trust the site. |
-| `validation_failed` | Inspect `error.fields`. For example, `data[0].sku` means the first record needs a nonempty SKU. Correct the value and preview again. A failed request leaves the previous PDF in place. |
+| `validation_failed` | Inspect `error.fields`. For example, `data[0].sku` means the first record needs a nonempty SKU. Correct the value and preview again. The preview area displays the error instead of the previous PDF. |
 | `bridge_unreachable` | Open ix.print and check **Settings → Application bridge**. Check browser permissions. An unreachable bridge does not establish that the app is missing. |
 | `simulation_unavailable` or `upgrade_required` | Check the desktop version and PDF engine. Keep simulation enabled. |
 
